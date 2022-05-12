@@ -385,17 +385,14 @@ class Benchmark_knowhere : public ::testing::Test {
                std::string(index_type_).c_str());
     }
 
-    void test_ivf(
-        const knowhere::Config& cfg,
-        const std::vector<int32_t>& nprobes) {
-
+    void test_ivf(const knowhere::Config& cfg) {
         auto conf = cfg;
         auto nlist = knowhere::GetIndexParamNlist(conf);
 
         printf("\n[%0.3f s] %s | %s | nlist=%ld\n",
                get_time_diff(), ann_test_name_.c_str(), std::string(index_type_).c_str(), nlist);
         printf("================================================================================\n");
-        for (auto nprobe : nprobes) {
+        for (auto nprobe : NPROBEs_) {
             knowhere::SetIndexParamNprobe(conf, nprobe);
             for (auto nq : NQs_) {
                 knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(nq, dim_, xq_);
@@ -418,18 +415,15 @@ class Benchmark_knowhere : public ::testing::Test {
                std::string(index_type_).c_str());
     }
 
-    void test_hnsw(
-        const knowhere::Config& cfg,
-        const std::vector<int32_t>& efs) {
-
+    void test_hnsw(const knowhere::Config& cfg) {
         auto conf = cfg;
-        auto M = knowhere::GetIndexParamM(conf);
+        auto M = knowhere::GetIndexParamHNSWM(conf);
         auto efConstruction = knowhere::GetIndexParamEfConstruction(conf);
 
         printf("\n[%0.3f s] %s | %s | M=%ld | efConstruction=%ld\n",
                get_time_diff(), ann_test_name_.c_str(), std::string(index_type_).c_str(), M, efConstruction);
         printf("================================================================================\n");
-        for (auto ef: efs) {
+        for (auto ef: EFs_) {
             knowhere::SetIndexParamEf(conf, ef);
             for (auto nq : NQs_) {
                 knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(nq, dim_, xq_);
@@ -452,17 +446,14 @@ class Benchmark_knowhere : public ::testing::Test {
                std::string(index_type_).c_str());
     }
 
-    void test_annoy(
-        const knowhere::Config& cfg,
-        const std::vector<int32_t>& search_ks) {
-
+    void test_annoy(const knowhere::Config& cfg) {
         auto conf = cfg;
         auto n_trees = knowhere::GetIndexParamNtrees(conf);
 
         printf("\n[%0.3f s] %s | %s | n_trees=%ld \n",
                get_time_diff(), ann_test_name_.c_str(), std::string(index_type_).c_str(), n_trees);
         printf("================================================================================\n");
-        for (auto sk: search_ks) {
+        for (auto sk: SEARCH_Ks_) {
             knowhere::SetIndexParamSearchK(conf, sk);
             for (auto nq : NQs_) {
                 knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(nq, dim_, xq_);
@@ -534,13 +525,16 @@ class Benchmark_knowhere : public ::testing::Test {
 
     // IVF index params
     const std::vector<int32_t> NLISTs_ = {1024};
+    const std::vector<int32_t> NPROBEs_ = {1, 2, 4, 8, 16, 32, 64, 128, 256};
 
     // HNSW index params
     const std::vector<int32_t> Ms_ = {16};
     const std::vector<int32_t> EFCONs_ = {100};
+    const std::vector<int32_t> EFs_ = {16, 32, 64, 128, 256};
 
     // ANNOY index params
     const std::vector<int32_t> N_TREEs_ = {32};
+    const std::vector<int32_t> SEARCH_Ks_ = {16, 32, 64, 128, 256};
 };
 
 TEST_F(Benchmark_knowhere, TEST_IDMAP) {
@@ -554,8 +548,6 @@ TEST_F(Benchmark_knowhere, TEST_IDMAP) {
 }
 
 TEST_F(Benchmark_knowhere, TEST_IVFFLAT_NM) {
-    const std::vector<int32_t> nprobes = {1, 2, 4, 8, 16, 32, 64, 128, 256};
-
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFFLAT;
 
     knowhere::Config conf = cfg_;
@@ -571,13 +563,11 @@ TEST_F(Benchmark_knowhere, TEST_IVFFLAT_NM) {
         binary_set_.Append(RAW_DATA, bin);
 
         index_->Load(binary_set_);
-        test_ivf(conf, nprobes);
+        test_ivf(conf);
     }
 }
 
 TEST_F(Benchmark_knowhere, TEST_IVFSQ8) {
-    const std::vector<int32_t> nprobes = {1, 2, 4, 8, 16, 32, 64, 128, 256};
-
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFSQ8;
 
     knowhere::Config conf = cfg_;
@@ -586,30 +576,27 @@ TEST_F(Benchmark_knowhere, TEST_IVFSQ8) {
         knowhere::SetIndexParamNlist(conf, nlist);
         create_cpu_index(index_file_name, conf);
         index_->Load(binary_set_);
-        test_ivf(conf, nprobes);
+        test_ivf(conf);
     }
 }
 
 TEST_F(Benchmark_knowhere, TEST_HNSW) {
-    const std::vector<int32_t> efs = {16, 32, 64, 128, 256};
-
     index_type_ = knowhere::IndexEnum::INDEX_HNSW;
 
     knowhere::Config conf = cfg_;
     for (auto M : Ms_) {
-        knowhere::SetIndexParamM(conf, M);
+        knowhere::SetIndexParamHNSWM(conf, M);
         for (auto efc : EFCONs_) {
             std::string index_file_name = get_index_name({M, efc});
             knowhere::SetIndexParamEfConstruction(conf, efc);
             create_cpu_index(index_file_name, conf);
             index_->Load(binary_set_);
-            test_hnsw(conf, efs);
+            test_hnsw(conf);
         }
     }
 }
 
 TEST_F(Benchmark_knowhere, TEST_ANNOY) {
-    const std::vector<int32_t> search_ks = {16, 32, 64, 128, 256};
 
     index_type_ = knowhere::IndexEnum::INDEX_ANNOY;
 
@@ -619,6 +606,6 @@ TEST_F(Benchmark_knowhere, TEST_ANNOY) {
         std::string index_file_name = get_index_name({n});
         create_cpu_index(index_file_name, conf);
         index_->Load(binary_set_);
-        test_annoy(conf, search_ks);
+        test_annoy(conf);
     }
 }
