@@ -114,7 +114,7 @@ class Benchmark_knowhere_perf : public Benchmark_sift {
         printf("\n[%0.3f s] %s | %s \n", get_time_diff(), ann_test_name_.c_str(), std::string(index_type_).c_str());
         printf("================================================================================\n");
         for (int32_t i = 0; i + NQ_STEP_ <= GT_NQ_; i = (i + NQ_STEP_) % GT_NQ_) {
-            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, xq_ + (i * dim_));
+            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, (const float*)xq_ + (i * dim_));
             for (auto k : TOPKs_) {
                 knowhere::SetMetaTopk(conf, k);
                 CALC_TIME_SPAN(auto result = index_->Query(ds_ptr, conf, nullptr));
@@ -139,7 +139,7 @@ class Benchmark_knowhere_perf : public Benchmark_sift {
                std::string(index_type_).c_str(), nlist);
         printf("================================================================================\n");
         for (int32_t i = 0; i + NQ_STEP_ <= GT_NQ_; i = (i + NQ_STEP_) % GT_NQ_) {
-            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, xq_ + (i * dim_));
+            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, (const float*)xq_ + (i * dim_));
             for (auto nprobe : NPROBEs_) {
                 knowhere::SetIndexParamNprobe(conf, nprobe);
                 for (auto k : TOPKs_) {
@@ -168,7 +168,7 @@ class Benchmark_knowhere_perf : public Benchmark_sift {
                std::string(index_type_).c_str(), M, efConstruction);
         printf("================================================================================\n");
         for (int32_t i = 0; i + NQ_STEP_ <= GT_NQ_; i = (i + NQ_STEP_) % GT_NQ_) {
-            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, xq_ + (i * dim_));
+            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, (const float*)xq_ + (i * dim_));
             for (auto ef : EFs_) {
                 knowhere::SetIndexParamEf(conf, ef);
                 for (auto k : TOPKs_) {
@@ -196,7 +196,7 @@ class Benchmark_knowhere_perf : public Benchmark_sift {
                std::string(index_type_).c_str(), n_trees);
         printf("================================================================================\n");
         for (int32_t i = 0; i + NQ_STEP_ <= GT_NQ_; i = (i + NQ_STEP_) % GT_NQ_) {
-            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, xq_ + (i * dim_));
+            knowhere::DatasetPtr ds_ptr = knowhere::GenDataset(NQ_STEP_, dim_, (const float*)xq_ + (i * dim_));
             for (auto sk : SEARCH_Ks_) {
                 knowhere::SetIndexParamSearchK(conf, sk);
                 for (auto k : TOPKs_) {
@@ -217,11 +217,20 @@ class Benchmark_knowhere_perf : public Benchmark_sift {
  protected:
     void
     SetUp() override {
+        T0_ = elapsed();
         set_ann_test_name("sift-128-euclidean");
-        Benchmark_sift::SetUp();
+        parse_ann_test_name();
+        load_hdf5_data<false>();
+
+        assert(metric_str_ == METRIC_IP_STR || metric_str_ == METRIC_L2_STR);
         metric_type_ = (metric_str_ == METRIC_IP_STR) ? knowhere::metric::IP : knowhere::metric::L2;
         knowhere::SetMetaMetricType(cfg_, metric_type_);
         knowhere::KnowhereConfig::SetSimdType(knowhere::KnowhereConfig::SimdType::AUTO);
+    }
+
+    void
+    TearDown() override {
+        free_all();
     }
 
  protected:
