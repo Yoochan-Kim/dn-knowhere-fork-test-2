@@ -27,10 +27,7 @@ class Benchmark_knowhere_float : public Benchmark_knowhere, public ::testing::Te
         printf("\n[%0.3f s] %s | %s \n", get_time_diff(), ann_test_name_.c_str(), index_type_.c_str());
         printf("================================================================================\n");
         for (auto nq : NQs_) {
-            auto ds_ptr = std::make_shared<knowhere::DataSet>();
-            ds_ptr->SetTensor(xq_);
-            ds_ptr->SetRows(nq);
-            ds_ptr->SetDim(dim_);
+            auto ds_ptr = knowhere::GenDataSet(nq, dim_, xq_);
             for (auto k : TOPKs_) {
                 conf[knowhere::meta::TOPK] = k;
                 CALC_TIME_SPAN(auto result = index_.Search(*ds_ptr, conf, nullptr));
@@ -55,10 +52,7 @@ class Benchmark_knowhere_float : public Benchmark_knowhere, public ::testing::Te
         for (auto nprobe : NPROBEs_) {
             conf[knowhere::indexparam::NPROBE] = nprobe;
             for (auto nq : NQs_) {
-                auto ds_ptr = std::make_shared<knowhere::DataSet>();
-                ds_ptr->SetRows(nq);
-                ds_ptr->SetTensor(xq_);
-                ds_ptr->SetDim(dim_);
+                auto ds_ptr = knowhere::GenDataSet(nq, dim_, xq_);
                 for (auto k : TOPKs_) {
                     conf[knowhere::meta::TOPK] = k;
                     CALC_TIME_SPAN(auto result = index_.Search(*ds_ptr, conf, nullptr));
@@ -86,10 +80,7 @@ class Benchmark_knowhere_float : public Benchmark_knowhere, public ::testing::Te
         for (auto ef : EFs_) {
             conf[knowhere::indexparam::EF] = ef;
             for (auto nq : NQs_) {
-                auto ds_ptr = std::make_shared<knowhere::DataSet>();
-                ds_ptr->SetRows(nq);
-                ds_ptr->SetTensor(xq_);
-                ds_ptr->SetDim(dim_);
+                auto ds_ptr = knowhere::GenDataSet(nq, dim_, xq_);
                 for (auto k : TOPKs_) {
                     conf[knowhere::meta::TOPK] = k;
                     CALC_TIME_SPAN(auto result = index_.Search(*ds_ptr, conf, nullptr));
@@ -115,7 +106,6 @@ class Benchmark_knowhere_float : public Benchmark_knowhere, public ::testing::Te
         assert(metric_str_ == METRIC_IP_STR || metric_str_ == METRIC_L2_STR);
         metric_type_ = (metric_str_ == METRIC_IP_STR) ? "IP" : "L2";
         cfg_[knowhere::meta::METRIC_TYPE] = metric_type_;
-        cfg_[knowhere::meta::DIM] = dim_;
         knowhere::KnowhereConfig::SetSimdType(knowhere::KnowhereConfig::SimdType::AVX2);
         printf("faiss::distance_compute_blas_threshold: %ld\n", knowhere::KnowhereConfig::GetBlasThreshold());
     }
@@ -158,7 +148,7 @@ TEST_F(Benchmark_knowhere_float, TEST_IDMAP) {
     test_idmap(conf);
 }
 
-TEST_F(Benchmark_knowhere_float, TEST_IVF_FLAT) {
+TEST_F(Benchmark_knowhere_float, TEST_IVF_FLAT_NM) {
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFFLAT;
 
     knowhere::Json conf = cfg_;
@@ -167,33 +157,18 @@ TEST_F(Benchmark_knowhere_float, TEST_IVF_FLAT) {
 
         std::string index_file_name = get_index_name({nlist});
         create_index(index_file_name, conf);
+
+        // IVFFLAT_NM should load raw data
+        knowhere::BinaryPtr bin = std::make_shared<knowhere::Binary>();
+        bin->data = std::shared_ptr<uint8_t[]>((uint8_t*)xb_, [&](uint8_t*) {});
+        bin->size = dim_ * nb_ * sizeof(float);
+        binary_set_.Append("RAW_DATA", bin);
+
         index_.Deserialize(binary_set_);
         binary_set_.clear();
         test_ivf(conf);
     }
 }
-
-// TEST_F(Benchmark_knowhere_float, TEST_IVF_FLAT_NM) {
-//     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFFLAT;
-//
-//     knowhere::Config conf = cfg_;
-//     for (auto nlist : NLISTs_) {
-//         knowhere::SetIndexParamNlist(conf, nlist);
-//
-//         std::string index_file_name = get_index_name({nlist});
-//         create_index(index_file_name, conf);
-//
-//         // IVFFLAT_NM should load raw data
-//         knowhere::BinaryPtr bin = std::make_shared<knowhere::Binary>();
-//         bin->data = std::shared_ptr<uint8_t[]>((uint8_t*)xb_, [&](uint8_t*) {});
-//         bin->size = dim_ * nb_ * sizeof(float);
-//         binary_set_.Append(RAW_DATA, bin);
-//
-//         index_->Load(binary_set_);
-//         binary_set_.clear();
-//         test_ivf(conf);
-//     }
-// }
 
 TEST_F(Benchmark_knowhere_float, TEST_IVF_SQ8) {
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFSQ8;
