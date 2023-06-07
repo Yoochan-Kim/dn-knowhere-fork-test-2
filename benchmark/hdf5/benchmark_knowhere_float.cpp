@@ -19,8 +19,6 @@
 #include "knowhere/comp/local_file_manager.h"
 #include "knowhere/dataset.h"
 
-const int32_t GPU_DEVICE_ID = 0;
-
 namespace fs = std::filesystem;
 std::string kDir = fs::current_path().string() + "/diskann_test";
 std::string kRawDataPath = kDir + "/raw_data";
@@ -160,18 +158,11 @@ class Benchmark_knowhere_float : public Benchmark_knowhere, public ::testing::Te
         cfg_[knowhere::meta::METRIC_TYPE] = metric_type_;
         knowhere::KnowhereConfig::SetSimdType(knowhere::KnowhereConfig::SimdType::AVX2);
         printf("faiss::distance_compute_blas_threshold: %ld\n", knowhere::KnowhereConfig::GetBlasThreshold());
-#ifdef KNOWHERE_WITH_GPU
-        knowhere::KnowhereConfig::InitGPUResource(GPU_DEVICE_ID);
-        cfg_[knowhere::meta::DEVICE_ID] = GPU_DEVICE_ID;
-#endif
     }
 
     void
     TearDown() override {
         free_all();
-#ifdef KNOWHERE_WITH_GPU
-        knowhere::KnowhereConfig::FreeGPUResource();
-#endif
     }
 
  protected:
@@ -193,23 +184,17 @@ class Benchmark_knowhere_float : public Benchmark_knowhere, public ::testing::Te
 };
 
 TEST_F(Benchmark_knowhere_float, TEST_IDMAP) {
-#ifdef KNOWHERE_WITH_GPU
-    index_type_ = knowhere::IndexEnum::INDEX_FAISS_GPU_IDMAP;
-#else
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IDMAP;
-#endif
 
     knowhere::Json conf = cfg_;
     std::string index_file_name = get_index_name({});
     create_index(index_file_name, conf);
-    index_.Deserialize(binary_set_);
-    binary_set_.clear();
     test_idmap(conf);
 }
 
 TEST_F(Benchmark_knowhere_float, TEST_IVF_FLAT_NM) {
-#ifdef KNOWHERE_WITH_GPU
-    index_type_ = knowhere::IndexEnum::INDEX_FAISS_GPU_IVFFLAT;
+#ifdef KNOWHERE_WITH_RAFT
+    index_type_ = knowhere::IndexEnum::INDEX_RAFT_IVFFLAT;
 #else
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFFLAT;
 #endif
@@ -217,44 +202,27 @@ TEST_F(Benchmark_knowhere_float, TEST_IVF_FLAT_NM) {
     knowhere::Json conf = cfg_;
     for (auto nlist : NLISTs_) {
         conf[knowhere::indexparam::NLIST] = nlist;
-
         std::string index_file_name = get_index_name({nlist});
         create_index(index_file_name, conf);
-
-        // IVFFLAT_NM should load raw data
-        knowhere::BinaryPtr bin = std::make_shared<knowhere::Binary>();
-        bin->data = std::shared_ptr<uint8_t[]>((uint8_t*)xb_, [&](uint8_t*) {});
-        bin->size = dim_ * nb_ * sizeof(float);
-        binary_set_.Append("RAW_DATA", bin);
-
-        index_.Deserialize(binary_set_);
-        binary_set_.clear();
         test_ivf(conf);
     }
 }
 
 TEST_F(Benchmark_knowhere_float, TEST_IVF_SQ8) {
-#ifdef KNOWHERE_WITH_GPU
-    index_type_ = knowhere::IndexEnum::INDEX_FAISS_GPU_IVFSQ8;
-#else
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFSQ8;
-#endif
 
     knowhere::Json conf = cfg_;
     for (auto nlist : NLISTs_) {
         conf[knowhere::indexparam::NLIST] = nlist;
-
         std::string index_file_name = get_index_name({nlist});
         create_index(index_file_name, conf);
-        index_.Deserialize(binary_set_);
-        binary_set_.clear();
         test_ivf(conf);
     }
 }
 
 TEST_F(Benchmark_knowhere_float, TEST_IVF_PQ) {
-#ifdef KNOWHERE_WITH_GPU
-    index_type_ = knowhere::IndexEnum::INDEX_FAISS_GPU_IVFPQ;
+#ifdef KNOWHERE_WITH_RAFT
+    index_type_ = knowhere::IndexEnum::INDEX_RAFT_IVFPQ;
 #else
     index_type_ = knowhere::IndexEnum::INDEX_FAISS_IVFPQ;
 #endif
@@ -265,11 +233,8 @@ TEST_F(Benchmark_knowhere_float, TEST_IVF_PQ) {
         conf[knowhere::indexparam::M] = m;
         for (auto nlist : NLISTs_) {
             conf[knowhere::indexparam::NLIST] = nlist;
-
             std::string index_file_name = get_index_name({nlist, m});
             create_index(index_file_name, conf);
-            index_.Deserialize(binary_set_);
-            binary_set_.clear();
             test_ivf(conf);
         }
     }
@@ -283,11 +248,8 @@ TEST_F(Benchmark_knowhere_float, TEST_HNSW) {
         conf[knowhere::indexparam::HNSW_M] = M;
         for (auto efc : EFCONs_) {
             conf[knowhere::indexparam::EFCONSTRUCTION] = efc;
-
             std::string index_file_name = get_index_name({M, efc});
             create_index(index_file_name, conf);
-            index_.Deserialize(binary_set_);
-            binary_set_.clear();
             test_hnsw(conf);
         }
     }
