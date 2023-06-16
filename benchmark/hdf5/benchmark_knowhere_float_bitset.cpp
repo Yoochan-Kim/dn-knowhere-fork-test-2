@@ -47,27 +47,6 @@ WriteRawDataToDisk(const std::string data_path, const float* raw_data, const uin
 class Benchmark_knowhere_float_bitset : public Benchmark_knowhere, public ::testing::Test {
  public:
     void
-    test_idmap(const knowhere::Json& cfg) {
-        auto conf = cfg;
-
-        printf("\n[%0.3f s] %s | %s \n", get_time_diff(), ann_test_name_.c_str(), index_type_.c_str());
-        printf("================================================================================\n");
-        for (auto nq : NQs_) {
-            auto ds_ptr = knowhere::GenDataSet(nq, dim_, xq_);
-            for (auto k : TOPKs_) {
-                conf[knowhere::meta::TOPK] = k;
-                CALC_TIME_SPAN(auto result = index_.Search(*ds_ptr, conf, nullptr));
-                auto ids = result.value()->GetIds();
-                float recall = CalcRecall(ids, nq, k);
-                printf("  nq = %4d, k = %4d, elapse = %6.3fs, R@ = %.4f\n", nq, k, t_diff, recall);
-                std::fflush(stdout);
-            }
-        }
-        printf("================================================================================\n");
-        printf("[%.3f s] Test '%s/%s' done\n\n", get_time_diff(), ann_test_name_.c_str(), index_type_.c_str());
-    }
-
-    void
     test_ivf(const knowhere::Json& cfg) {
         auto conf = cfg;
 
@@ -132,16 +111,20 @@ class Benchmark_knowhere_float_bitset : public Benchmark_knowhere, public ::test
 
         printf("\n[%0.3f s] %s | %s \n", get_time_diff(), ann_test_name_.c_str(), index_type_.c_str());
         printf("================================================================================\n");
-        for (auto nq : NQs_) {
-            auto ds_ptr = knowhere::GenDataSet(nq, dim_, xq_);
-            for (auto k : TOPKs_) {
-                conf["search_list_size"] = 2 * k;
-                conf[knowhere::meta::TOPK] = k;
-                CALC_TIME_SPAN(auto result = index_.Search(*ds_ptr, conf, nullptr));
-                auto ids = result.value()->GetIds();
-                float recall = CalcRecall(ids, nq, k);
-                printf("  nq = %4d, k = %4d, elapse = %6.3fs, R@ = %.4f\n", nq, k, t_diff, recall);
-                std::fflush(stdout);
+        for (auto per : PERCENTs_) {
+            auto bitset_data = GenRandomBitset(nb_, nb_ * per / 100);
+            knowhere::BitsetView bitset(bitset_data.data(), nb_);
+            for (auto nq : NQs_) {
+                auto ds_ptr = knowhere::GenDataSet(nq, dim_, xq_);
+                for (auto k : TOPKs_) {
+                    conf[knowhere::meta::TOPK] = k;
+                    CALC_TIME_SPAN(auto result = index_.Search(*ds_ptr, conf, bitset));
+                    auto ids = result.value()->GetIds();
+                    float recall = CalcRecall(ids, nq, k);
+                    printf("  bitset_per = %3d%%, nq = %4d, k = %4d, elapse = %6.3fs, R@ = %.4f\n", per, nq, k, t_diff,
+                           recall);
+                    std::fflush(stdout);
+                }
             }
         }
         printf("================================================================================\n");
@@ -188,15 +171,6 @@ class Benchmark_knowhere_float_bitset : public Benchmark_knowhere, public ::test
     // const std::vector<int32_t> EFCONs_ = {200};
     // const std::vector<int32_t> EFs_ = {128, 256, 512};
 };
-
-TEST_F(Benchmark_knowhere_float_bitset, TEST_IDMAP) {
-    index_type_ = knowhere::IndexEnum::INDEX_FAISS_IDMAP;
-
-    knowhere::Json conf = cfg_;
-    std::string index_file_name = get_index_name({});
-    create_index(index_file_name, conf);
-    test_idmap(conf);
-}
 
 TEST_F(Benchmark_knowhere_float_bitset, TEST_IVF_FLAT_NM) {
 #ifdef KNOWHERE_WITH_RAFT
