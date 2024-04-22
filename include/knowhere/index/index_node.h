@@ -24,7 +24,13 @@
 #include "knowhere/expected.h"
 #include "knowhere/object.h"
 #include "knowhere/operands.h"
+#include "knowhere/range_util.h"
+#include "knowhere/utils.h"
 #include "knowhere/version.h"
+
+#if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
+#include "knowhere/comp/thread_pool.h"
+#endif
 
 namespace knowhere {
 
@@ -70,11 +76,71 @@ class IndexNode : public Object {
 
     virtual expected<std::vector<std::shared_ptr<iterator>>>
     AnnIterator(const DataSet& dataset, const Config& cfg, const BitsetView& bitset) const {
-        throw std::runtime_error("annIterator not supported for current index type");
+        return expected<std::vector<std::shared_ptr<iterator>>>::Err(
+            Status::not_implemented, "annIterator not supported for current index type");
     }
 
+    // Default range search implementation based on iterator. Assumes the iterator will buffer an expanded range and
+    // return the closest elements on each Next() call, thus range search will stop immediately after seeing an element
+    // beyond the provided radius.
+    //
+    // TODO: test with mock AnnIterator after we introduced mock framework into knowhere. Currently this is tested in
+    // test_sparse.cc with real sparse vector index.
     virtual expected<DataSetPtr>
-    RangeSearch(const DataSet& dataset, const Config& cfg, const BitsetView& bitset) const = 0;
+    RangeSearch(const DataSet& dataset, const Config& cfg, const BitsetView& bitset) const {
+        auto its_or = AnnIterator(dataset, cfg, bitset);
+        if (!its_or.has_value()) {
+            return expected<DataSetPtr>::Err(its_or.error(),
+                                             "RangeSearch failed due to AnnIterator failure: " + its_or.what());
+        }
+        const auto base_cfg = static_cast<const BaseConfig&>(cfg);
+        const float range_filter = base_cfg.range_filter.value();
+        const float radius = base_cfg.radius.value();
+
+        const auto its = its_or.value();
+        const auto nq = its.size();
+
+        std::vector<std::vector<int64_t>> result_id_array(nq);
+        std::vector<std::vector<float>> result_dist_array(nq);
+        const bool similarity_metric = IsMetricType(base_cfg.metric_type.value(), metric::IP) ||
+                                       IsMetricType(base_cfg.metric_type.value(), metric::COSINE);
+
+        auto task = [&](size_t idx) {
+            auto it = its[idx];
+            while (it->HasNext()) {
+                auto [id, dist] = it->Next();
+                // too close
+                if (similarity_metric ? dist >= range_filter : dist <= range_filter) {
+                    continue;
+                }
+                // too far
+                if (similarity_metric ? dist <= radius : dist >= radius) {
+                    break;
+                }
+                result_id_array[idx].push_back(id);
+                result_dist_array[idx].push_back(dist);
+            }
+        };
+#if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
+        std::vector<folly::Future<folly::Unit>> futs;
+        futs.reserve(nq);
+        for (size_t i = 0; i < nq; i++) {
+            futs.emplace_back(ThreadPool::GetGlobalSearchThreadPool()->push([&, idx = i]() { task(idx); }));
+        }
+        WaitAllSuccess(futs);
+#else
+        for (size_t i = 0; i < nq; i++) {
+            task(i);
+        }
+#endif
+
+        int64_t* ids = nullptr;
+        float* dis = nullptr;
+        size_t* lims = nullptr;
+        GetRangeSearchResult(result_dist_array, result_id_array, similarity_metric, nq, radius, range_filter, dis, ids,
+                             lims);
+        return GenResultDataSet(nq, ids, dis, lims);
+    }
 
     virtual expected<DataSetPtr>
     GetVectorByIds(const DataSet& dataset) const = 0;
