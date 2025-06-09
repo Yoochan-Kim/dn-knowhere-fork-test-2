@@ -45,6 +45,7 @@ project(faiss
   HOMEPAGE_URL "https://github.com/facebookresearch/faiss"
   LANGUAGES ${FAISS_LANGUAGES})
 include(GNUInstallDirs)
+include(CTest)
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -52,11 +53,12 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 # Valid values are "generic", "avx2", "avx512".
 option(FAISS_OPT_LEVEL "" "generic")
-option(FAISS_ENABLE_GPU "Enable support for GPU indexes." ON)
+option(FAISS_ENABLE_GPU "Enable support for GPU indexes." OFF)
 option(FAISS_ENABLE_RAFT "Enable RAFT for GPU indexes." OFF)
-option(FAISS_ENABLE_PYTHON "Build Python extension." ON)
+option(FAISS_ENABLE_PYTHON "Build Python extension." OFF)
 option(FAISS_ENABLE_C_API "Build C API." OFF)
-option(FAISS_ENABLE_CCACHE "Build with ccache." ON)
+option(FAISS_ENABLE_CCACHE "Build with ccache." OFF)
+option(FAISS_ENABLE_VDPU "Enable VDPU for VDPU indexes." ON)
 
 if (FAISS_ENABLE_CCACHE)
     find_program(CCACHE_FOUND ccache)
@@ -80,7 +82,64 @@ if(FAISS_ENABLE_RAFT)
   find_package(raft COMPONENTS compiled distributed)
 endif()
 
+if(FAISS_ENABLE_VDPU)
+  set(FETCHCONTENT_UPDATES_DISCONNECTED FALSE)
+  include(FetchContent)
+
+  if(GIT_BRANCH STREQUAL "main")
+    set(DEFAULT_GIT_TAG "main")
+  else()
+    set(DEFAULT_GIT_TAG "dev")
+  endif()
+
+  find_package(glog REQUIRED)
+  find_package(gflags REQUIRED)
+
+  set(VDPU_DRIVER_GIT_REPO "git@github.com:dnload/vdpu_driver.git" CACHE STRING "Git repo for vdpu_driver")
+  set(VDPU_DRIVER_GIT_TAG "${DEFAULT_GIT_TAG}" CACHE STRING "Git tag or SHA for vdpu_driver")
+
+  set(RT_UTILS_GIT_REPO "git@github.com:dnload/rt_utils.git" CACHE STRING "Git repo for rt_utils")
+  set(RT_UTILS_GIT_TAG "${DEFAULT_GIT_TAG}" CACHE STRING "Git tag or SHA for rt_utils")
+
+  message(STATUS "Using vdpu_driver from: ${VDPU_DRIVER_GIT_REPO}@${VDPU_DRIVER_GIT_TAG}")
+  message(STATUS "Using rt_utils from: ${RT_UTILS_GIT_REPO}@${RT_UTILS_GIT_TAG}")
+
+  # disable testing for vdpu_driver
+  set(VDPU_DRIVER_BUILD_TESTS OFF CACHE BOOL "Disable testing for vdpu_driver" FORCE)
+  set(RT_UTILS_BUILD_TESTS OFF CACHE BOOL "Disable testing for rt_utils" FORCE)
+
+  # Fetch rt_utils first (dependency of vdpu_driver)
+  FetchContent_Declare(
+    rt_utils
+    GIT_REPOSITORY ${RT_UTILS_GIT_REPO}
+    GIT_TAG ${RT_UTILS_GIT_TAG}
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+  FetchContent_Declare(
+    vdpu_driver
+    GIT_REPOSITORY ${VDPU_DRIVER_GIT_REPO}
+    GIT_TAG ${VDPU_DRIVER_GIT_TAG}
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+  FetchContent_MakeAvailable(rt_utils vdpu_driver)
+
+  include_directories(
+    ${vdpu_driver_SOURCE_DIR}
+    ${rt_utils_SOURCE_DIR}
+  )
+  add_compile_definitions(VDPU_MOCKUP)
+endif()
+
 add_subdirectory(faiss)
+
+if(FAISS_ENABLE_VDPU)
+  if(TARGET vdpu)
+    target_link_libraries(faiss PRIVATE vdpu rt_utils glog::glog ${GFLAGS_LIBRARIES})
+  else()
+    message(FATAL_ERROR "vdpu_driver target not found for linking")
+  endif()
+  enable_testing()
+endif()
 
 if(FAISS_ENABLE_GPU)
   add_subdirectory(faiss/gpu)
@@ -99,7 +158,6 @@ add_subdirectory(benchs)
 add_subdirectory(tutorial/cpp)
 
 # CTest must be included in the top level to enable `make test` target.
-include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 

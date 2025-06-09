@@ -1,0 +1,24 @@
+find_package(GTest REQUIRED)
+find_package(glog REQUIRED)
+
+set(VDPU_UNIT_TESTS
+    test_vdpu_hnsw
+    test_vdpu_index_hnsw
+)
+
+foreach(test_name ${VDPU_UNIT_TESTS})
+  add_executable(${test_name} ${test_name}.cpp)
+  target_include_directories(${test_name} PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/..
+  )
+  target_link_libraries(${test_name} PRIVATE
+    faiss
+    vdpu
+    rt_utils
+    GTest::gtest
+    GTest::gtest_main
+    glog::glog
+    pthread
+  )
+  add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
