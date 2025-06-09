@@ -63,7 +63,8 @@ faiss/vdpu/
 ### Build Steps
 1. Create and enter build directory
 ```bash
-mkdir build && cd build
+cd dnknowhere/thirdparty/faiss
+rm -rf build && mkdir build && cd build
 ```
 
 2. Configure CMake
