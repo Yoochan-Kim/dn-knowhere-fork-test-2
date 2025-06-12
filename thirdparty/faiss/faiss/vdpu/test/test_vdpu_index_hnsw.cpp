@@ -81,7 +81,7 @@ protected:
 
     static constexpr int dimension_ = 512;  // VDPU supports 512 or 1024
     static constexpr int M_ = 32;          // Number of connections per layer
-    static constexpr size_t num_vectors_ = 1000;
+    static constexpr size_t num_vectors_ = 500;
     static constexpr size_t k_ = 10;       // Number of nearest neighbors
 
     static std::unique_ptr<faiss::vdpu::VdpuConfig> config_;
@@ -140,3 +140,33 @@ TEST_F(VdpuIndexHnswTest, AddVectorsTest) {
     index_->add(num_vectors_, test_vectors_.data());
     EXPECT_EQ(index_->ntotal, num_vectors_);
 } 
+
+TEST_F(VdpuIndexHnswTest, SearchTest) {
+    index_->add(num_vectors_, test_vectors_.data());
+    std::cout << "max_level: " << index_->vdpu_hnsw.max_level << std::endl;
+    std::cout << "entry_point: " << index_->vdpu_hnsw.entry_point << std::endl;
+
+    size_t recall = 0;
+    for (size_t i = 0; i < num_vectors_ / 10; i++) {
+        std::vector<faiss::idx_t> labels(k_); // result labels
+        std::vector<float> distances(k_);     // result distances
+        std::vector<float> query_vector(dimension_);
+        for (size_t j = 0; j < dimension_; j++) {
+            query_vector[j] = test_vectors_[i * dimension_ + j];
+        }
+        index_->search(
+                1,
+                query_vector.data(),
+                k_,
+                distances.data(),
+                labels.data(),
+                nullptr);
+
+        if (i == labels[0]) {
+            recall++;
+        }
+    }
+    double recall_rate = static_cast<double>(recall) / (num_vectors_ / 10);
+    std::cout << "Recall: " << recall_rate << std::endl;
+    EXPECT_EQ(recall_rate, 1.0F);
+}

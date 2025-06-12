@@ -2,7 +2,7 @@
  * @file test_vdpu_hnsw.cpp
  * @brief Unit tests for VDPU HNSW implementation
  */
-
+#include <vdpu_interface.h>
 #include <gtest/gtest.h>
 #include <faiss/vdpu/impl/VdpuHNSW.h>
 #include <faiss/vdpu/VdpuConfig.h>
@@ -66,6 +66,15 @@ protected:
 std::shared_ptr<VdpuConfig> VdpuHNSWTest::shared_config_;
 std::unique_ptr<VdpuHNSW> VdpuHNSWTest::shared_hnsw_;
 
+float l2_distance_sq(const std::vector<float>& vec1, const std::vector<float>& vec2, int dimension) {
+    float expected_dist = 0.0f;
+    for (int i = 0; i < dimension; i++) {
+        float diff = vec1[i] - vec2[i];
+        expected_dist += diff * diff;
+    }
+    return expected_dist;
+}
+
 TEST_F(VdpuHNSWTest, InitializationTest) {
     // Verify VDPU initialization through actual operation
     std::vector<float> test_vec(dimension_, 1.0f);
@@ -102,6 +111,12 @@ TEST_F(VdpuHNSWTest, VDPUMemoryTest) {
     shared_hnsw_->add_vectors_to_vdpu_mem(1, other_vec.data(), 1);
 }
 
+TEST_F(VdpuHNSWTest, ErrorHandlingTest) {
+    // Try initializing with invalid dimension
+    auto invalid_dim_hnsw = std::make_unique<VdpuHNSW>(M_, 256, METRIC_L2, shared_config_.get());
+    EXPECT_FALSE(invalid_dim_hnsw->is_vdpu_available()) << "VDPU should not be available for invalid dimension";
+} 
+
 TEST_F(VdpuHNSWTest, DistanceComputationTest) {
     // Verify distance computation accuracy
     std::vector<float> vec1(dimension_, 1.0f);
@@ -112,19 +127,65 @@ TEST_F(VdpuHNSWTest, DistanceComputationTest) {
     shared_hnsw_->add_vectors_to_vdpu_mem(1, vec2.data(), 1);
     
     // Manual L2 distance calculation
-    float expected_dist = 0.0f;
-    for (int i = 0; i < dimension_; i++) {
-        float diff = vec1[i] - vec2[i];
-        expected_dist += diff * diff;
-    }
-    
+    auto expected_dist = l2_distance_sq(vec1, vec2, dimension_);
+
     // Verify distance is within expected range
     EXPECT_GT(expected_dist, 0.0f);
     EXPECT_LT(expected_dist, std::numeric_limits<float>::infinity());
 }
 
-TEST_F(VdpuHNSWTest, ErrorHandlingTest) {
-    // Try initializing with invalid dimension
-    auto invalid_dim_hnsw = std::make_unique<VdpuHNSW>(M_, 256, METRIC_L2, shared_config_.get());
-    EXPECT_FALSE(invalid_dim_hnsw->is_vdpu_available()) << "VDPU should not be available for invalid dimension";
-} 
+
+struct VdpuDistanceComputerTest : public ::testing::Test {
+    void SetUp() override {
+        dimension_ = 512;
+        num_vectors_ = 1000;
+        M_ = 16;
+
+        storage_ = new IndexFlat(dimension_, METRIC_L2);
+        index_ = new IndexHNSW(storage_, M_);
+        vdpu_ = &::vdpu::IVDPU::getInstance(false);
+        dist_computer_ = new VdpuDistanceComputer(index_, vdpu_);
+    }
+    void TearDown() override {
+        delete dist_computer_;
+        vdpu_->destroyInstance();
+        delete index_;
+        delete storage_;
+    }
+
+    int dimension_;
+    size_t num_vectors_;
+    int M_;
+    Index* storage_;
+    IndexHNSW* index_;
+    ::vdpu::IVDPU* vdpu_;
+    VdpuDistanceComputer* dist_computer_;
+};
+
+TEST_F(VdpuDistanceComputerTest, operator_fallback) {
+    std::vector<float> vec1(dimension_, 1.0f);
+    std::vector<float> vec2(dimension_, 2.0f);
+
+    auto expected_dist = l2_distance_sq(vec1, vec2, dimension_);
+
+    index_->add(1, vec2.data());
+
+    dist_computer_->set_query(vec1.data());
+    auto dist = dist_computer_->operator()(0);
+    EXPECT_EQ(dist, expected_dist);
+}
+
+TEST_F(VdpuDistanceComputerTest, symmetric_dis_fallback) {
+    std::vector<float> vec1(dimension_, 1.0f);
+    std::vector<float> vec2(dimension_, 2.0f);
+
+    auto expected_dist = l2_distance_sq(vec1, vec2, dimension_);
+
+    index_->add(1, vec1.data());
+    index_->add(1, vec2.data());
+
+    dist_computer_->set_query(vec1.data());
+    auto dist = dist_computer_->symmetric_dis_fallback(0, 1);
+    EXPECT_EQ(dist, expected_dist);
+}
+

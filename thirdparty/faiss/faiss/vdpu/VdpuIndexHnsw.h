@@ -34,6 +34,7 @@ class VdpuIndexHNSW : public IndexHNSW {
   ~VdpuIndexHNSW() override;
 
   void add(idx_t n, const float* x) override;
+  void search(idx_t n, const float* x, idx_t k, float* distances, idx_t* labels, const SearchParameters* params_in) const override;
 
   DistanceComputer* get_distance_computer() const override;
 
