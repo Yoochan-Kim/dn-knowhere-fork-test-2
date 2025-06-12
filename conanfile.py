@@ -34,6 +34,7 @@ class KnowhereConan(ConanFile):
         "with_coverage": [True, False],
         "with_faiss_tests": [True, False],
         "with_light": [True, False],
+        "with_vdpu": [True, False],
     }
     default_options = {
         "shared": True,
@@ -57,6 +58,7 @@ class KnowhereConan(ConanFile):
         "with_faiss_tests": False,
         "libcurl:with_ssl": False,
         "with_light": False,
+        "with_vdpu": True,
     }
 
     exports_sources = (
@@ -179,6 +181,7 @@ class KnowhereConan(ConanFile):
         tc.variables["WITH_COVERAGE"] = self.options.with_coverage
         tc.variables["WITH_FAISS_TESTS"] = self.options.with_faiss_tests
         tc.variables["WITH_LIGHT"] = self.options.with_light
+        tc.variables["WITH_VDPU"] = self.options.with_vdpu
         tc.generate()
 
         deps = CMakeDeps(self)

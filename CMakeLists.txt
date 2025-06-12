@@ -39,6 +39,7 @@ knowhere_option(WITH_CCACHE "Build with ccache" ON)
 knowhere_option(WITH_PROFILER "Build with profiler" OFF)
 knowhere_option(WITH_FAISS_TESTS "Build with Faiss unit tests" OFF)
 knowhere_option(WITH_LIGHT "Build with light weight version" OFF)
+knowhere_option(WITH_VDPU "Build with vdpu" ON)
 
 # cardinal is an enterprise vector search engine and can only be enabled for
 # cloud environment
@@ -86,6 +87,10 @@ include(cmake/utils/platform_check.cmake)
 include(cmake/utils/compile_flags.cmake)
 include(cmake/libs/libfaiss.cmake)
 include(cmake/libs/libhnsw.cmake)
+
+if(WITH_VDPU)
+  include(cmake/libs/libvdpu.cmake)
+endif()
 
 include_directories(thirdparty/faiss)
 
@@ -181,6 +186,9 @@ include_directories(include)
 
 list(APPEND KNOWHERE_LINKER_LIBS Boost::boost)
 list(APPEND KNOWHERE_LINKER_LIBS faiss)
+if(WITH_VDPU)
+  list(APPEND KNOWHERE_LINKER_LIBS vdpu_faiss)
+endif()
 list(APPEND KNOWHERE_LINKER_LIBS glog::glog)
 list(APPEND KNOWHERE_LINKER_LIBS nlohmann_json::nlohmann_json)
 list(APPEND KNOWHERE_LINKER_LIBS prometheus-cpp::core prometheus-cpp::push)

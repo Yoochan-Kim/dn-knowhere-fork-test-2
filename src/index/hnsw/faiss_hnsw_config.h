@@ -246,6 +246,28 @@ class FaissHnswPrqConfig : public FaissHnswConfig {
     }
 };
 
+class FaissVdpuHnswConfig : public FaissHnswConfig {
+ public:
+    Status
+    CheckAndAdjust(PARAM_TYPE param_type, std::string* err_msg) override {
+        // check the base class
+        const auto base_status = FaissHnswConfig::CheckAndAdjust(param_type, err_msg);
+        if (base_status != Status::success) {
+            return base_status;
+        }
+
+        // check our parameters
+        if (param_type == PARAM_TYPE::TRAIN) {
+            // prohibit refine
+            if (refine.value_or(false) || refine_type.has_value()) {
+                std::string msg = "refine is not supported for this index";
+                return HandleError(err_msg, msg, Status::invalid_args);
+            }
+        }
+        return Status::success;
+    }
+};
+
 }  // namespace knowhere
 
 #endif /* FAISS_HNSW_CONFIG_H */

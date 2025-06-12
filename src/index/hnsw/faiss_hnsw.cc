@@ -54,6 +54,9 @@
 #include "knowhere/range_util.h"
 #include "knowhere/utils.h"
 
+#include "faiss/vdpu/VdpuIndexHnsw.h"
+#include "faiss/vdpu/VdpuConfig.h"
+
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
 #include "knowhere/prometheus_client.h"
 #endif
@@ -2735,6 +2738,365 @@ class BaseFaissRegularIndexHNSWPRQNodeTemplate : public BaseFaissRegularIndexHNS
     }
 };
 
+// this index trains HNSW+FLAT using Vdpu
+class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
+ public:
+    BaseFaissRegularVdpuIndexHNSWNode(const int32_t& version, const Object& object, DataFormatEnum data_format)
+        : BaseFaissRegularIndexHNSWNode(version, object, data_format) {
+    }
+
+    static std::unique_ptr<BaseConfig>
+    StaticCreateConfig() {
+        return std::make_unique<FaissVdpuHnswConfig>();
+    }
+
+    std::unique_ptr<BaseConfig>
+    CreateConfig() const override {
+        return StaticCreateConfig();
+    }
+
+    std::string
+    Type() const override {
+        return knowhere::IndexEnum::INDEX_VDPU_HNSW;
+    }
+
+ protected:
+    std::vector<std::vector<int>> tmp_combined_scalar_ids;
+
+    Status
+    TrainInternal(const DataSetPtr dataset, const Config& cfg) override {
+        // number of rows
+        auto rows = dataset->GetRows();
+        // dimensionality of the data
+        auto dim = dataset->GetDim();
+        // data
+        const void* data = dataset->GetTensor();
+
+        // config
+        auto hnsw_cfg = static_cast<const FaissVdpuHnswConfig&>(cfg);
+
+        auto metric = Str2FaissMetricType(hnsw_cfg.metric_type.value());
+        if (!metric.has_value()) {
+            LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << hnsw_cfg.metric_type.value();
+            return Status::invalid_metric_type;
+        }
+
+        // create an index
+        const bool is_cosine = IsMetricType(hnsw_cfg.metric_type.value(), metric::COSINE);
+
+        auto train_index = [&](const float* data, const int i, const int64_t rows) {
+            std::unique_ptr<faiss::IndexHNSW> hnsw_index;
+            if (is_cosine) {
+                hnsw_index = std::make_unique<faiss::IndexHNSWFlatCosine>(dim, hnsw_cfg.M.value());
+                // TODO
+                // yoochan: how can we process cosine index?
+            } else {
+                hnsw_index = std::make_unique<faiss::VdpuIndexHNSW>(dim, hnsw_cfg.M.value(), metric.value());
+            }
+
+            hnsw_index->hnsw.efConstruction = hnsw_cfg.efConstruction.value();
+
+            // train hnswflat
+            LOG_KNOWHERE_INFO_ << "Training HNSW Index";
+
+            hnsw_index->train(rows, data);
+
+            // done
+            indexes[i] = std::move(hnsw_index);
+            return Status::success;
+        };
+        
+        const std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>& scalar_info_map =
+            dataset->Get<std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>>(meta::SCALAR_INFO);
+        if (scalar_info_map.size() > 1) {
+            LOG_KNOWHERE_WARNING_ << "vector index build with multiple scalar info is not supported";
+            return Status::invalid_args;
+        }
+        for (const auto& [field_id, scalar_info] : scalar_info_map) {
+            tmp_combined_scalar_ids =
+                scalar_info.size() > 1 ? combine_partitions(scalar_info, 128) : std::vector<std::vector<int>>();
+        }
+
+        // no scalar info or just one partition(after possible combination), build index on whole data
+        if (scalar_info_map.empty() || tmp_combined_scalar_ids.size() <= 1) {
+            return train_index((const float*)(data), 0, rows);
+        }
+
+        LOG_KNOWHERE_INFO_ << "Train HNSWPRQ Index with Scalar Info";
+        for (const auto& [field_id, scalar_info] : scalar_info_map) {
+            return TrainIndexByScalarInfo(train_index, scalar_info, data, rows, dim);
+        }
+        return Status::success;
+    }
+
+    Status
+    AddInternal(const DataSetPtr dataset, const Config&) override {
+        if (isIndexEmpty()) {
+            LOG_KNOWHERE_ERROR_ << "Can not add data to an empty index.";
+            return Status::empty_index;
+        }
+
+        auto rows = dataset->GetRows();
+
+        const std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>& scalar_info_map =
+            dataset->Get<std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>>(meta::SCALAR_INFO);
+        if (scalar_info_map.empty()) {
+            try {
+                LOG_KNOWHERE_INFO_ << "Adding " << rows << " rows to HNSW Index";
+
+                auto status = add_to_index(indexes[0].get(), dataset, data_format);
+                return status;
+            } catch (const std::exception& e) {
+                LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
+                return Status::faiss_inner_error;
+            }
+        }
+
+        if (scalar_info_map.size() > 1) {
+            LOG_KNOWHERE_WARNING_ << "vector index build with multiple scalar info is not supported";
+            return Status::invalid_args;
+        }
+        LOG_KNOWHERE_INFO_ << "Add data to Index with Scalar Info";
+
+        try {
+            for (const auto& [field_id, scalar_info] : scalar_info_map) {
+                for (auto i = 0; i < tmp_combined_scalar_ids.size(); ++i) {
+                    for (auto j = 0; j < tmp_combined_scalar_ids[i].size(); ++j) {
+                        auto id = tmp_combined_scalar_ids[i][j];
+                        // hnsw
+                        LOG_KNOWHERE_INFO_ << "Adding " << scalar_info[id].size() << " to HNSW Index";
+
+                        auto status =
+                            add_partial_dataset_to_index(indexes[i].get(), dataset, data_format, scalar_info[id]);
+                        if (status != Status::success) {
+                            return status;
+                        }
+                    }
+                }
+            }
+        } catch (const std::exception& e) {
+            LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
+            return Status::faiss_inner_error;
+        }
+
+        return Status::success;
+    }
+    expected<DataSetPtr>
+    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+        if (this->indexes.empty()) {
+            return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
+        }
+        for (const auto& index : indexes) {
+            if (index == nullptr) {
+                return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
+            }
+            if (!index->is_trained) {
+                return expected<DataSetPtr>::Err(Status::index_not_trained, "index not trained");
+            }
+        }
+
+        const auto dim = dataset->GetDim();
+        const auto rows = dataset->GetRows();
+        const auto* data = dataset->GetTensor();
+
+        const auto hnsw_cfg = static_cast<const FaissHnswConfig&>(*cfg);
+        const auto k = hnsw_cfg.k.value();
+        auto index_id = getIndexToSearchByScalarInfo(hnsw_cfg, bitset);
+        if (index_id < 0) {
+            return expected<DataSetPtr>::Err(Status::invalid_args, "partition key value not correctly set");
+        }
+
+        // TODO(yoochan.kim): feder::hnsw is a tracing system for debugging, visualization, and analysis in search method.
+        // TODO(yoochan.kim): we can add this code here or somewhere after we implement the logic using feder::hnsw in our vdpu hnsw index.
+
+        // feder::hnsw::FederResultUniq feder_result;
+        // if (hnsw_cfg.trace_visit.value()) {
+        //     if (rows != 1) {
+        //         return expected<DataSetPtr>::Err(Status::invalid_args, "a single query vector is required");
+        //     }
+        //     feder_result = std::make_unique<feder::hnsw::FederResult>();
+        // }
+
+
+        // TODO(yoochan.kim): BF search logic will be placed in vdpu index.
+        // check for brute-force search
+        // auto whether_bf_search = WhetherPerformBruteForceSearch(indexes[index_id].get(), hnsw_cfg, bitset);
+
+        // if (!whether_bf_search.has_value()) {
+        //     return expected<DataSetPtr>::Err(Status::invalid_args, "k parameter is missing");
+        // }
+
+        // whether a user wants a refine
+        const bool whether_to_enable_refine = hnsw_cfg.refine_k.has_value();
+
+
+        // TODO(yoochan.kim): this part is for knowhere implementation, not for faiss.
+        // auto [index_wrapper, is_refined] = create_conditional_hnsw_wrapper(
+        //     indexes[index_id].get(), hnsw_cfg, whether_bf_search.value_or(false), whether_to_enable_refine);
+
+        // if (index_wrapper == nullptr) {
+        //     return expected<DataSetPtr>::Err(Status::invalid_args, "an input index seems to be unrelated to HNSW");
+        // }
+
+        // set up a bf wrapper as fallback
+        // std::unique_ptr<faiss::Index> bf_index_wrapper = nullptr;
+        // faiss::Index* bf_index_wrapper_ptr = nullptr;
+        // if (!whether_bf_search.value_or(false)) {
+        //     std::tie(bf_index_wrapper, is_refined) =
+        //         create_conditional_hnsw_wrapper(indexes[index_id].get(), hnsw_cfg, true, whether_to_enable_refine);
+        //     if (bf_index_wrapper == nullptr) {
+        //         return expected<DataSetPtr>::Err(Status::invalid_args, "an input index seems to be unrelated to HNSW");
+        //     }
+        //     bf_index_wrapper_ptr = bf_index_wrapper.get();
+        // }
+
+        // faiss::Index* index_wrapper_ptr = index_wrapper.get();
+
+        // set up faiss search parameters
+        // knowhere::SearchParametersHNSWWrapper hnsw_search_params;
+        // if (hnsw_cfg.ef.has_value()) {
+        //     hnsw_search_params.efSearch = hnsw_cfg.ef.value();
+        // }
+
+        // do not collect HNSW stats
+        // hnsw_search_params.hnsw_stats = nullptr;
+        // set up feder
+        // hnsw_search_params.feder = feder_result.get();
+        // set up kAlpha
+        // hnsw_search_params.kAlpha = bitset.filter_ratio() * 0.7f;
+
+        faiss::SearchParametersHNSW hnsw_search_params; // yc: no hnsw_stats, no feder, no kAlpha
+        if (hnsw_cfg.ef.has_value()) {
+            hnsw_search_params.efSearch = hnsw_cfg.ef.value();
+        }
+
+        // set up a selector
+        BitsetViewIDSelector bw_idselector(bitset);
+        BitsetViewWithMappingIDSelector bw_mapping_idselector(
+            bitset, labels.empty() ? nullptr : labels[index_id].get()->data());
+        faiss::IDSelector* id_selector = nullptr;
+        if (!bitset.empty()) {
+            if (labels.empty()) {
+                id_selector = &bw_idselector;
+            } else {
+                id_selector = &bw_mapping_idselector;
+            }
+        }
+        hnsw_search_params.sel = id_selector;
+
+        // run
+        auto ids = std::make_unique<faiss::idx_t[]>(rows * k);
+        auto distances = std::make_unique<float[]>(rows * k);
+
+        try {
+            std::vector<folly::Future<folly::Unit>> futs;
+            futs.reserve(rows);
+
+            for (int64_t i = 0; i < rows; ++i) {
+                // futs.emplace_back(search_pool->push([&, idx = i, is_refined = is_refined,
+                //                                      index_wrapper_ptr = index_wrapper_ptr,
+                //                                      bf_index_wrapper_ptr = bf_index_wrapper_ptr]() {
+
+                futs.emplace_back(search_pool->push([&, idx=i, index=indexes[index_id]]() {
+                    // 1 thread per element
+                    ThreadPool::ScopedSearchOmpSetter setter(1);
+
+                    // set up a query
+                    const float* cur_query = nullptr;
+
+                    std::vector<float> cur_query_tmp(dim);
+                    if (data_format == DataFormatEnum::fp32) {
+                        cur_query = (const float*)data + idx * dim;
+                    } else {
+                        convert_rows_to_fp32(data, cur_query_tmp.data(), data_format, idx, 1, dim);
+                        cur_query = cur_query_tmp.data();
+                    }
+
+                    // set up local results
+                    faiss::idx_t* const __restrict local_ids = ids.get() + k * idx;
+                    float* const __restrict local_distances = distances.get() + k * idx;
+
+                    // check if we need to perform a brute-force search bcz of the lack of results
+                    // auto bf_search_needed = [&]() -> bool {
+                    //     size_t real_topk = 0;
+                    //     for (auto j = 0; j < k; ++j) {
+                    //         if (local_ids[j] < 0) {
+                    //             continue;
+                    //         }
+                    //         real_topk++;
+                    //     }
+                    //     if (real_topk < k && real_topk < bitset.size() - bitset.count() &&
+                    //         bf_index_wrapper_ptr != nullptr) {
+                    //         return true;
+                    //     }
+                    //     return false;
+                    // };
+
+                    // perform the search
+                    // if (is_refined) {
+                    //     faiss::IndexRefineSearchParameters refine_params;
+                    //     refine_params.k_factor = hnsw_cfg.refine_k.value_or(1);
+                    //     // a refine procedure itself does not need to care about filtering
+                    //     refine_params.sel = nullptr;
+                    //     refine_params.base_index_params = &hnsw_search_params;
+
+                    //     index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids, &refine_params);
+                    //     if (bf_search_needed()) {
+                    //         bf_index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids, &refine_params);
+                    //     }
+                    // } else {
+                    //     index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids, &hnsw_search_params);
+                    //     if (bf_search_needed()) {
+                    //         bf_index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids,
+                    //                                      &hnsw_search_params);
+                    //     }
+                    // }
+
+                    index->search(1, cur_query, k, local_distances, local_ids, &hnsw_search_params);
+
+                    if (!labels.empty()) {
+                        for (auto j = 0; j < k; ++j) {
+                            local_ids[j] = local_ids[j] < 0 ? local_ids[j] : labels[index_id]->operator[](local_ids[j]);
+                        }
+                    }
+                }));
+            }
+
+            // wait for the completion
+            WaitAllSuccess(futs);
+        } catch (const std::exception& e) {
+            LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
+            return expected<DataSetPtr>::Err(Status::faiss_inner_error, e.what());
+        }
+
+        auto res = GenResultDataSet(rows, k, std::move(ids), std::move(distances));
+
+        // TODO(yoochan.kim): set visit_info json string into result dataset
+        // if (feder_result != nullptr) {
+        //     Json json_visit_info, json_id_set;
+        //     nlohmann::to_json(json_visit_info, feder_result->visit_info_);
+        //     nlohmann::to_json(json_id_set, feder_result->id_set_);
+        //     res->SetJsonInfo(json_visit_info.dump());
+        //     res->SetJsonIdSet(json_id_set.dump());
+        // }
+
+        return res;
+    }
+};
+
+template <typename DataType>
+class BaseFaissRegularVdpuIndexHNSWNodeTemplate : public BaseFaissRegularVdpuIndexHNSWNode {
+ public:
+    BaseFaissRegularVdpuIndexHNSWNodeTemplate(const int32_t& version, const Object& object)
+        : BaseFaissRegularVdpuIndexHNSWNode(version, object, datatype_v<DataType>) {
+    }
+
+    static bool
+    StaticHasRawData(const knowhere::BaseConfig& config, const IndexVersion& version) {
+        return true;
+    }
+};
+
 #ifdef KNOWHERE_WITH_CARDINAL
 KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_DEPRECATED,
                                                 BaseFaissRegularIndexHNSWFlatNodeTemplateWithSearchFallback,
@@ -2758,5 +3120,8 @@ KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_PRQ, BaseFaissRegularIndexH
                                                 knowhere::feature::MMAP | knowhere::feature::MV)
 KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW_PRQ, BaseFaissRegularIndexHNSWPRQNodeTemplate,
                                           knowhere::feature::MMAP | knowhere::feature::MV)
+
+KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(VDPU_HNSW, BaseFaissRegularVdpuIndexHNSWNodeTemplate,
+                                                knowhere::feature::MMAP | knowhere::feature::MV)
 
 }  // namespace knowhere
