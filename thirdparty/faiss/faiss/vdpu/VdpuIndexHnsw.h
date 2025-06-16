@@ -11,25 +11,17 @@
 #include <faiss/IndexHNSW.h>
 #include <faiss/vdpu/VdpuConfig.h>
 #include <faiss/vdpu/impl/VdpuHNSW.h>
-#include <rt_utils/idset_counter.h>
-
-#include <memory>
 
 namespace faiss {
 
 struct DistanceComputer;
 
-/**
- * @brief VDPU-accelerated HNSW index
- *
- * Extends IndexHNSW to add VDPU acceleration
- */
 class VdpuIndexHNSW : public IndexHNSW {
  public:
   vdpu::VdpuHNSW vdpu_hnsw;
 
-  explicit VdpuIndexHNSW(int d = 0, int M = 32, MetricType metric = METRIC_L2);
-  explicit VdpuIndexHNSW(Index* storage, int M = 32);
+  explicit VdpuIndexHNSW(int d, int M, MetricType metric, const vdpu::VdpuConfig& config);
+  explicit VdpuIndexHNSW(Index* storage, int M, const vdpu::VdpuConfig& config);
 
   ~VdpuIndexHNSW() override;
 
@@ -37,29 +29,7 @@ class VdpuIndexHNSW : public IndexHNSW {
   void search(idx_t n, const float* x, idx_t k, float* distances, idx_t* labels, const SearchParameters* params_in) const override;
 
   DistanceComputer* get_distance_computer() const override;
-
-  bool is_vdpu_available() const;
-
-  void set_log_idset(bool enable) { 
-    vdpu_config_->log_idset = enable;
-  }
-
-  void set_min_idset_size(size_t size) {
-    vdpu_config_->vdpu_min_idset_size_ = size;
-  }
-
-  void set_vdpu_config(std::unique_ptr<vdpu::VdpuConfig> config) {
-    vdpu_config_ = std::move(config);
-    if (vdpu_config_) {
-      init_();
-    }
-  }
-
-  const vdpu::VdpuConfig* get_config() const { return vdpu_config_.get(); }
-
  private:
   std::unique_ptr<vdpu::VdpuConfig> vdpu_config_;  // VDPU configuration
-
-  void init_();
 };
 }  // namespace faiss

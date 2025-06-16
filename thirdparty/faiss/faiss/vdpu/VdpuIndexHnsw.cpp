@@ -238,42 +238,19 @@ void hnsw_search(
  * Implementation of VdpuIndexHNSW
  **************************************************************/
 
-VdpuIndexHNSW::VdpuIndexHNSW(int d, int M, MetricType metric)
-        : IndexHNSW(new IndexFlat(d, metric), M),
+VdpuIndexHNSW::VdpuIndexHNSW(int d, int M, MetricType metric, const vdpu::VdpuConfig& config)
+        : IndexHNSW(new IndexFlat(d, metric), M), // This is a composite pattern of faiss
           vdpu_hnsw(M, d, metric),
-          vdpu_config_(nullptr) {
-    std::cout << "VdpuIndexHNSW: Constructor called with d=" << d << ", M=" << M
-              << std::endl;
+          vdpu_config_(std::make_unique<vdpu::VdpuConfig>(config)) {
     own_fields = true;
-    std::cout << "VdpuIndexHNSW: Storage initialized" << std::endl;
+    vdpu_hnsw.set_config(vdpu_config_.get());
 }
 
-VdpuIndexHNSW::VdpuIndexHNSW(Index* storage, int M)
+VdpuIndexHNSW::VdpuIndexHNSW(Index* storage, int M, const vdpu::VdpuConfig& config)
         : IndexHNSW(storage, M),
           vdpu_hnsw(M, storage->d, storage->metric_type),
-          vdpu_config_(nullptr) {
-    std::cout << "VdpuIndexHNSW: Constructor with storage called" << std::endl;
-}
-
-void VdpuIndexHNSW::init_() {
-    std::cout << "VdpuIndexHNSW: init_ called" << std::endl;
-    if (!vdpu_config_) {
-        throw std::runtime_error(
-                "VDPU configuration must be set before initialization");
-    }
-
-    // Set up VDPU HNSW
-    std::cout << "VdpuIndexHNSW: Setting VDPU HNSW config" << std::endl;
+          vdpu_config_(std::make_unique<vdpu::VdpuConfig>(config)) {
     vdpu_hnsw.set_config(vdpu_config_.get());
-
-    // NOTE:Copying existing HNSW and vdpu_hnsw is required because they are different objects
-    std::cout << "VdpuIndexHNSW: Copying HNSW parameters" << std::endl;
-    vdpu_hnsw.efConstruction = hnsw.efConstruction;
-    vdpu_hnsw.efSearch = hnsw.efSearch;
-    vdpu_hnsw.check_relative_distance = hnsw.check_relative_distance;
-    vdpu_hnsw.upper_beam = hnsw.upper_beam;
-
-    std::cout << "VdpuIndexHNSW: init_ completed successfully" << std::endl;
 }
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
@@ -291,9 +268,11 @@ DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
     std::cout << "VdpuIndexHNSW: add called with n=" << n << std::endl;
-    if (!vdpu_config_ || !vdpu_hnsw.is_vdpu_available()) {
+    
+    if (!vdpu_hnsw.is_vdpu_available()) {
         throw std::runtime_error("VDPU is not properly initialized");
     }
+    
     vdpu_hnsw.add_vectors_to_vdpu_mem(
             n, x, ntotal); // ntotal이 마지막 벡터의 인덱스
 
@@ -323,12 +302,5 @@ void VdpuIndexHNSW::search(
             distances[i] = -distances[i];
         }
     }
-}
-
-bool VdpuIndexHNSW::is_vdpu_available() const {
-    bool available = vdpu_config_ != nullptr && vdpu_hnsw.is_vdpu_available();
-    std::cout << "VdpuIndexHNSW: is_vdpu_available called, result=" << available
-              << std::endl;
-    return available;
 }
 } // namespace faiss

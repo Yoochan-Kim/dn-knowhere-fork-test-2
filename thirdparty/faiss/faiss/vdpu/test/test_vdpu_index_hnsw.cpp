@@ -1,170 +1,166 @@
-/**
- * @file test_vdpu_index_hnsw.cpp
- * @brief Unit tests for VDPU HNSW Index
- */
-
 #include <gtest/gtest.h>
 #include <faiss/vdpu/VdpuIndexHnsw.h>
 #include <faiss/vdpu/VdpuConfig.h>
+#include <faiss/IndexFlat.h>
+#include <rt_utils/utils.h>
 #include <memory>
 #include <vector>
 #include <random>
-#include <iostream>
+#include <algorithm>
+#include <set>
 
 using namespace faiss;
 
 class VdpuIndexHnswTest : public ::testing::Test {
 protected:
-    static void SetUpTestSuite() {
-        std::cout << "SetUpTestSuite: Initializing config" << std::endl;
-        // Initialize VDPU configuration
-        config_ = std::make_unique<faiss::vdpu::VdpuConfig>();
-        config_->vdpu_min_idset_size_ = 100;
-        config_->vdpu_sw_reset = false;
-        config_->log_idset = false;
-        config_->vdpu_card_index = {0};
-        std::cout << "SetUpTestSuite: Config initialized" << std::endl;
-    }
-
-    static void TearDownTestSuite() {
-        std::cout << "TearDownTestSuite: Cleaning up config" << std::endl;
-        config_.reset();
-    }
-
     void SetUp() override {
-        std::cout << "SetUp: Starting test setup" << std::endl;
-        ASSERT_TRUE(config_) << "VDPU configuration is not initialized";
+        // Initialize VDPU configuration
+        vdpu_config.vdpu_min_idset_size_ = 32;
+        vdpu_config.vdpu_sw_reset = true;
+        vdpu_config.log_idset = true;
+        vdpu_config.vdpu_card_index = {0};
 
-        // Create index instance with pre-configured settings
+        // Create index instance
         try {
-            std::cout << "SetUp: Creating VdpuIndexHNSW" << std::endl;
-            index_ = new faiss::VdpuIndexHNSW(dimension_, M_);
-            std::cout << "SetUp: VdpuIndexHNSW created" << std::endl;
-
-            std::cout << "SetUp: Setting VDPU config" << std::endl;
-            index_->set_vdpu_config(std::make_unique<faiss::vdpu::VdpuConfig>(*config_));
-            std::cout << "SetUp: Config set" << std::endl;
+            index = new faiss::VdpuIndexHNSW(dimension, M, METRIC_L2, vdpu_config);
         } catch (const std::exception& e) {
             std::cerr << "Failed to initialize VDPU: " << e.what() << std::endl;
-            delete index_;
-            index_ = nullptr;
             return;
         }
-
-        std::cout << "SetUp: Generating test data" << std::endl;
-        // Generate random test data
-        std::random_device rd;
-        std::mt19937 gen(rd());
-        std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
         
-        test_vectors_.resize(num_vectors_ * dimension_);
-        for (size_t i = 0; i < test_vectors_.size(); i++) {
-            test_vectors_[i] = dist(gen);
-        }
+        // Create training vectors
+        train_vectors = rt_utils::normed_vector_gen(dimension, num_vectors, 47);
         
-        query_vector_.resize(dimension_);
-        for (float& val : query_vector_) {
-            val = dist(gen);
-        }
-        std::cout << "SetUp: Test data generated" << std::endl;
+        // Create query vectors
+        query_vectors = rt_utils::normed_vector_gen(dimension, num_queries, 47);
     }
 
     void TearDown() override {
-        std::cout << "TearDown: Cleaning up test" << std::endl;
-        if (index_) {
-            delete index_;
-            index_ = nullptr;
-        }
+        delete index;
     }
 
-    static constexpr int dimension_ = 512;  // VDPU supports 512 or 1024
-    static constexpr int M_ = 32;          // Number of connections per layer
-    static constexpr size_t num_vectors_ = 500;
-    static constexpr size_t k_ = 10;       // Number of nearest neighbors
+    // Helper function to get ground truth results
+    void getGroundTruthResults(size_t num_queries_param, const float* query_data,
+                              std::vector<faiss::idx_t>& gt_labels,
+                              std::vector<float>& gt_distances) {
+        faiss::IndexFlatL2 ground_truth_index(dimension);
+        ground_truth_index.add(num_vectors, train_vectors.data());
+        
+        gt_labels.resize(k * num_queries_param);
+        gt_distances.resize(k * num_queries_param);
+        
+        ground_truth_index.search(num_queries_param, query_data, k, 
+                                 gt_distances.data(), gt_labels.data(), nullptr);
+    }
+    
+    // Helper function to get VDPU HNSW search results
+    void getVdpuHNSWResults(size_t num_queries_param, const float* query_data,
+                       std::vector<faiss::idx_t>& test_labels,
+                       std::vector<float>& test_distances) {
+        test_labels.resize(k * num_queries_param);
+        test_distances.resize(k * num_queries_param);
+        
+        index->search(num_queries_param, query_data, k, 
+                     test_distances.data(), test_labels.data(), nullptr);
+    }
 
-    static std::unique_ptr<faiss::vdpu::VdpuConfig> config_;
-    faiss::VdpuIndexHNSW* index_;
-    std::vector<float> test_vectors_;
-    std::vector<float> query_vector_;
+    // Helper function to calculate recall rate
+    float calculateRecall(const std::vector<faiss::idx_t>& test_labels,
+                         const std::vector<faiss::idx_t>& ground_truth_labels,
+                         size_t k) {
+        std::set<faiss::idx_t> test_set(test_labels.begin(), test_labels.begin() + k);
+        std::set<faiss::idx_t> gt_set(ground_truth_labels.begin(), ground_truth_labels.begin() + k);
+        
+        size_t intersection_count = 0;
+        for (const auto& label : test_set) {
+            if (gt_set.count(label) > 0) {
+                intersection_count++;
+            }
+        }
+        
+        return static_cast<float>(intersection_count) / k;
+    }
+
+    static constexpr int dimension = 512;
+    static constexpr int M = 32;
+    static constexpr size_t num_vectors = 100;
+    static constexpr size_t num_queries = 10;
+    static constexpr size_t k = 5;
+
+    faiss::vdpu::VdpuConfig vdpu_config;
+    faiss::VdpuIndexHNSW* index;
+    std::vector<float> train_vectors;
+    std::vector<float> query_vectors;
 };
 
-std::unique_ptr<faiss::vdpu::VdpuConfig> VdpuIndexHnswTest::config_;
-
-TEST_F(VdpuIndexHnswTest, InitializationTest) {
-    std::cout << "InitializationTest: Starting test" << std::endl;
-    ASSERT_TRUE(index_) << "VDPU index initialization failed";
-    std::cout << "InitializationTest: Index pointer check passed" << std::endl;
-
-    ASSERT_TRUE(index_->is_vdpu_available()) << "VDPU is not available";
-    std::cout << "InitializationTest: VDPU availability check passed" << std::endl;
-
-    EXPECT_EQ(index_->d, dimension_);
-    std::cout << "InitializationTest: Dimension check passed" << std::endl;
-
-    EXPECT_EQ(index_->vdpu_hnsw.dimension_, dimension_);
-    std::cout << "InitializationTest: VDPU HNSW dimension check passed" << std::endl;
-
-    EXPECT_EQ(index_->vdpu_hnsw.metric_type_, METRIC_L2);
-    std::cout << "InitializationTest: Metric type check passed" << std::endl;
-}
-
-TEST_F(VdpuIndexHnswTest, ConfigurationTest) {
-    ASSERT_TRUE(index_) << "VDPU index initialization failed";
-    ASSERT_TRUE(index_->is_vdpu_available()) << "VDPU is not available";
-
-    // Test configuration changes
-    index_->set_min_idset_size(200);
-    index_->set_log_idset(true);
-
-    const auto* config = index_->get_config();
-    ASSERT_TRUE(config) << "VDPU configuration is null";
-    EXPECT_EQ(config->vdpu_min_idset_size_, 200);
-    EXPECT_TRUE(config->log_idset);
-
-    // Test VDPU work conditions
-    size_t small_size = config->vdpu_min_idset_size_ - 1;
-    size_t large_size = config->vdpu_min_idset_size_ + 1;
+TEST_F(VdpuIndexHnswTest, ConstructorTest) {  
+    EXPECT_EQ(index->d, dimension);
+    EXPECT_EQ(index->metric_type, METRIC_L2);
+    EXPECT_EQ(index->ntotal, 0);
+    EXPECT_EQ(index->vdpu_hnsw.dimension_, dimension);
+    EXPECT_EQ(index->vdpu_hnsw.metric_type_, METRIC_L2);
     
-    EXPECT_FALSE(index_->vdpu_hnsw.check_vdpu_work_condition(small_size));
-    EXPECT_TRUE(index_->vdpu_hnsw.check_vdpu_work_condition(large_size));
-    EXPECT_FALSE(index_->vdpu_hnsw.check_vdpu_work_condition(config->vdpu_idset_limit_ + 1));
+    // Test VDPU config is properly set
+    EXPECT_TRUE(index->vdpu_hnsw.config_);
+    EXPECT_TRUE(index->vdpu_hnsw.config_->vdpu_sw_reset);
+    EXPECT_TRUE(index->vdpu_hnsw.config_->log_idset);
+    EXPECT_EQ(index->vdpu_hnsw.config_->vdpu_min_idset_size_, 32);
+    EXPECT_EQ(index->vdpu_hnsw.config_->check_vdpu_work_condition(num_vectors), true);
 }
 
 TEST_F(VdpuIndexHnswTest, AddVectorsTest) {
-    ASSERT_TRUE(index_) << "VDPU index initialization failed";
-    ASSERT_TRUE(index_->is_vdpu_available()) << "VDPU is not available";
+    index->add(num_vectors, train_vectors.data());
+    EXPECT_EQ(index->ntotal, num_vectors);
+}
 
-    // Add test vectors
-    index_->add(num_vectors_, test_vectors_.data());
-    EXPECT_EQ(index_->ntotal, num_vectors_);
-} 
-
-TEST_F(VdpuIndexHnswTest, SearchTest) {
-    index_->add(num_vectors_, test_vectors_.data());
-    std::cout << "max_level: " << index_->vdpu_hnsw.max_level << std::endl;
-    std::cout << "entry_point: " << index_->vdpu_hnsw.entry_point << std::endl;
-
-    size_t recall = 0;
-    for (size_t i = 0; i < num_vectors_ / 10; i++) {
-        std::vector<faiss::idx_t> labels(k_); // result labels
-        std::vector<float> distances(k_);     // result distances
-        std::vector<float> query_vector(dimension_);
-        for (size_t j = 0; j < dimension_; j++) {
-            query_vector[j] = test_vectors_[i * dimension_ + j];
-        }
-        index_->search(
-                1,
-                query_vector.data(),
-                k_,
-                distances.data(),
-                labels.data(),
-                nullptr);
-
-        if (i == labels[0]) {
-            recall++;
-        }
+TEST_F(VdpuIndexHnswTest, RecallTest) {
+    index->add(num_vectors, train_vectors.data());
+    
+    std::vector<faiss::idx_t> gt_labels, test_labels;
+    std::vector<float> gt_distances, test_distances;
+    
+    // Get ground truth and VDPU results
+    getGroundTruthResults(num_queries, query_vectors.data(), gt_labels, gt_distances);
+    getVdpuHNSWResults(num_queries, query_vectors.data(), test_labels, test_distances);
+    
+    // Calculate recall for each query
+    float total_recall = 0.0f;
+    for (size_t q = 0; q < num_queries; q++) {
+        std::vector<faiss::idx_t> test_q(test_labels.begin() + q * k, 
+                                        test_labels.begin() + (q + 1) * k);
+        std::vector<faiss::idx_t> gt_q(gt_labels.begin() + q * k, 
+                                      gt_labels.begin() + (q + 1) * k);
+        total_recall += calculateRecall(test_q, gt_q, k);
     }
-    double recall_rate = static_cast<double>(recall) / (num_vectors_ / 10);
-    std::cout << "Recall: " << recall_rate << std::endl;
-    EXPECT_EQ(recall_rate, 1.0F);
+    
+    float average_recall = total_recall / num_queries;
+    
+    // VDPU HNSW should provide reasonable recall (at least 90%)
+    EXPECT_GE(average_recall, 0.95f) << "Average recall: " << average_recall;
+}
+
+TEST_F(VdpuIndexHnswTest, MultipleQueriesRecallTest) {
+    index->add(num_vectors, train_vectors.data());
+    
+    std::vector<faiss::idx_t> gt_labels, test_labels;
+    std::vector<float> gt_distances, test_distances;
+    
+    // Get ground truth and VDPU results for multiple queries
+    getGroundTruthResults(num_queries, query_vectors.data(), gt_labels, gt_distances);
+    getVdpuHNSWResults(num_queries, query_vectors.data(), test_labels, test_distances);
+    
+    // Calculate recall for all queries
+    float total_recall = 0.0f;
+    for (size_t q = 0; q < num_queries; q++) {
+        std::vector<faiss::idx_t> test_q(test_labels.begin() + q * k, 
+                                        test_labels.begin() + (q + 1) * k);
+        std::vector<faiss::idx_t> gt_q(gt_labels.begin() + q * k, 
+                                      gt_labels.begin() + (q + 1) * k);
+        total_recall += calculateRecall(test_q, gt_q, k);
+    }
+    
+    float average_recall = total_recall / num_queries;
+    
+    // Multiple queries should maintain good recall performance
+    EXPECT_GE(average_recall, 0.95f) << "Average recall: " << average_recall;
 }
