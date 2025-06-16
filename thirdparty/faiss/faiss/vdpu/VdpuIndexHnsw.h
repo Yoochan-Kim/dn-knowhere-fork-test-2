@@ -41,44 +41,25 @@ class VdpuIndexHNSW : public IndexHNSW {
   bool is_vdpu_available() const;
 
   void set_log_idset(bool enable) { 
-    if (vdpu_config_) {
-      vdpu_config_->log_idset = enable;
-    }
+    vdpu_config_->log_idset = enable;
   }
 
   void set_min_idset_size(size_t size) {
-    if (vdpu_config_) {
-      vdpu_config_->vdpu_min_idset_size_ = size;
-    }
+    vdpu_config_->vdpu_min_idset_size_ = size;
   }
 
-  void set_vdpu_config(vdpu::VdpuConfig* config) {
-    if (vdpu_config_) {
-      delete vdpu_config_;
-    }
-    vdpu_config_ = config;
+  void set_vdpu_config(std::unique_ptr<vdpu::VdpuConfig> config) {
+    vdpu_config_ = std::move(config);
     if (vdpu_config_) {
       init_();
     }
   }
 
-  const vdpu::VdpuConfig* get_config() const { return vdpu_config_; }
-
-  const rt_utils::IDsetCounter& get_idset_counter() const {
-    return idset_counter_;
-  }
+  const vdpu::VdpuConfig* get_config() const { return vdpu_config_.get(); }
 
  private:
-  vdpu::VdpuConfig* vdpu_config_;  // VDPU configuration
-  rt_utils::IDsetCounter idset_counter_;
+  std::unique_ptr<vdpu::VdpuConfig> vdpu_config_;  // VDPU configuration
 
   void init_();
 };
-
-/**
- * @brief Create VDPU-accelerated HNSW index
- */
-std::unique_ptr<IndexHNSW> create_vdpu_hnsw_index(
-    int d, int M = 32, MetricType metric = METRIC_L2);
-
 }  // namespace faiss

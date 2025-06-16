@@ -264,7 +264,7 @@ void VdpuIndexHNSW::init_() {
 
     // Set up VDPU HNSW
     std::cout << "VdpuIndexHNSW: Setting VDPU HNSW config" << std::endl;
-    vdpu_hnsw.set_config(vdpu_config_);
+    vdpu_hnsw.set_config(vdpu_config_.get());
 
     // NOTE:Copying existing HNSW and vdpu_hnsw is required because they are different objects
     std::cout << "VdpuIndexHNSW: Copying HNSW parameters" << std::endl;
@@ -278,11 +278,6 @@ void VdpuIndexHNSW::init_() {
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
     std::cout << "VdpuIndexHNSW: Destructor called" << std::endl;
-    if (vdpu_config_) {
-        delete vdpu_config_;
-        vdpu_config_ = nullptr;
-        std::cout << "VdpuIndexHNSW: Config deleted" << std::endl;
-    }
     if (own_fields && storage) {
         delete storage;
         storage = nullptr;
@@ -336,41 +331,4 @@ bool VdpuIndexHNSW::is_vdpu_available() const {
               << std::endl;
     return available;
 }
-
-/**************************************************************
- * Implementation of Factory Function
- **************************************************************/
-
-std::unique_ptr<IndexHNSW> create_vdpu_hnsw_index(
-        int d,
-        int M,
-        MetricType metric) {
-    std::cout << "create_vdpu_hnsw_index: Creating index with d=" << d
-              << ", M=" << M << std::endl;
-    try {
-        auto index = std::make_unique<VdpuIndexHNSW>(d, M, metric);
-        auto config = new vdpu::VdpuConfig();
-        index->set_vdpu_config(config);
-        std::cout << "create_vdpu_hnsw_index: Index created successfully"
-                  << std::endl;
-        return index;
-    } catch (const std::runtime_error& e) {
-        std::cout
-                << "create_vdpu_hnsw_index: Failed to create VDPU index, falling back to regular HNSW"
-                << std::endl;
-        FAISS_THROW_IF_NOT_FMT(
-                false,
-                "VDPU initialization failed: %s. Falling back to regular HNSW.",
-                e.what());
-
-        // Fallback to regular HNSW
-        auto index = std::make_unique<IndexHNSW>(d, M, metric);
-        index->storage = new IndexFlat(d, metric); // Use regular flat storage
-        index->own_fields = true;
-        std::cout << "create_vdpu_hnsw_index: Regular HNSW index created"
-                  << std::endl;
-        return index;
-    }
-}
-
 } // namespace faiss

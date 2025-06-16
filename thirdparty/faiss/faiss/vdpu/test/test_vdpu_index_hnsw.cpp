@@ -42,9 +42,7 @@ protected:
             std::cout << "SetUp: VdpuIndexHNSW created" << std::endl;
 
             std::cout << "SetUp: Setting VDPU config" << std::endl;
-            auto new_config = new faiss::vdpu::VdpuConfig(*config_);
-            std::cout << "SetUp: New config created" << std::endl;
-            index_->set_vdpu_config(new_config);
+            index_->set_vdpu_config(std::make_unique<faiss::vdpu::VdpuConfig>(*config_));
             std::cout << "SetUp: Config set" << std::endl;
         } catch (const std::exception& e) {
             std::cerr << "Failed to initialize VDPU: " << e.what() << std::endl;
