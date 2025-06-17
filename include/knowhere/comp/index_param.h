@@ -189,6 +189,10 @@ constexpr const char* DROP_RATIO_SEARCH = "drop_ratio_search";
 // RaBitQ Params
 constexpr const char* RABITQ_QUERY_BITS = "rbq_bits_query";
 
+// VDPU HNSW Params
+constexpr const char* VDPU_SW_RESET = "vdpu_sw_reset";  
+constexpr const char* VDPU_CARD_INDEX = "vdpu_card_index";
+
 }  // namespace indexparam
 
 using MetricType = std::string;

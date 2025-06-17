@@ -16,6 +16,7 @@
 #include "knowhere/comp/index_param.h"
 #include "knowhere/config.h"
 #include "knowhere/tolower.h"
+#include "faiss/vdpu/VdpuConfig.h"
 
 namespace knowhere {
 
@@ -248,6 +249,36 @@ class FaissHnswPrqConfig : public FaissHnswConfig {
 
 class FaissVdpuHnswConfig : public FaissHnswConfig {
  public:
+    // VDPU configuration parameters
+    CFG_BOOL vdpu_sw_reset;
+    CFG_STRING vdpu_card_index; // note(yoochan.kim): A CFG_INT container s.t. CFG_VECTOR_INT dosen't be support in knowhere, so we use CFG_STRING to store indices
+                                // note(yoochan.kim): vdpu_card_index is a string that can be parsed into a vector of integers
+
+    KNOHWERE_DECLARE_CONFIG(FaissVdpuHnswConfig) {
+        KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_sw_reset)
+            .description("Flag for software reset of VDPU")
+            .set_default(false)
+            .for_train();
+        KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_card_index)
+            .description("VDPU card indices to use")
+            .set_default("100")
+            .for_train();
+    }
+
+    faiss::vdpu::VdpuConfig 
+    getVdpuConfig() const {
+        faiss::vdpu::VdpuConfig config;
+        
+        config.log_idset = false;
+        config.vdpu_sw_reset = vdpu_sw_reset.value();
+        config.vdpu_min_idset_size_ = 0;
+
+        // Parse the vdpu_card_index string into a vector of size_t
+        config.vdpu_card_index = parseCardIndices();
+        
+        return config; // RVO
+    }
+
     Status
     CheckAndAdjust(PARAM_TYPE param_type, std::string* err_msg) override {
         // check the base class
@@ -265,6 +296,22 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             }
         }
         return Status::success;
+    }
+ private:
+    std::vector<size_t> parseCardIndices() const {
+        std::vector<size_t> indices;
+        const std::string& str = vdpu_card_index.value_or("0");
+        
+        std::istringstream ss(str);
+        std::string token;
+        
+        while (std::getline(ss, token, ',')) {
+            try {
+                indices.push_back(std::stoull(token));
+            } catch (...) {}
+        }
+        
+        return indices.empty() ? std::vector<size_t>{0} : indices;
     }
 };
 

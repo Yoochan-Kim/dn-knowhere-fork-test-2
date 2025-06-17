@@ -55,7 +55,6 @@
 #include "knowhere/utils.h"
 
 #include "faiss/vdpu/VdpuIndexHnsw.h"
-#include "faiss/vdpu/VdpuConfig.h"
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
 #include "knowhere/prometheus_client.h"
@@ -2788,10 +2787,10 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
             std::unique_ptr<faiss::IndexHNSW> hnsw_index;
             if (is_cosine) {
                 hnsw_index = std::make_unique<faiss::IndexHNSWFlatCosine>(dim, hnsw_cfg.M.value());
-                // TODO
-                // yoochan: how can we process cosine index?
+                // TODO(yc): how can we process cosine index?
             } else {
-                hnsw_index = std::make_unique<faiss::VdpuIndexHNSW>(dim, hnsw_cfg.M.value(), metric.value());
+                hnsw_index = std::make_unique<faiss::VdpuIndexHNSW>(dim, hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
+                // TODO(yc): hnsw_cfg.VdpuConfig is passed to VdpuIndexHNSW constructor.
             }
 
             hnsw_index->hnsw.efConstruction = hnsw_cfg.efConstruction.value();
