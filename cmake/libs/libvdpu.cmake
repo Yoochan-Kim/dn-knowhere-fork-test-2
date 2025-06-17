@@ -7,6 +7,9 @@ else()
   set(DEFAULT_GIT_TAG "dev")
 endif()
 
+# This CMake fetches the Vdpu-related repository via `FetchContent` and builds the library.
+# As Knowhere does not reference FAISS's CMake during its build, fetching and building are required.
+
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
 
@@ -48,10 +51,11 @@ knowhere_file_glob(
   thirdparty/faiss/faiss/vdpu/*.cpp
   thirdparty/faiss/faiss/vdpu/impl/*.cpp)
 
-# VDPU 소스들로 별도 라이브러리 생성
+# Create a separate library with VDPU sources
+# NOTE(yoochan.kim): Created the library to avoid modifying libfaiss.cmake.
 add_library(vdpu_faiss STATIC ${VDPU_SRCS})
 
-# VDPU 라이브러리에 필요한 헤더 경로와 링크 설정
+# Set include directories and link settings required for the VDPU library
 target_include_directories(vdpu_faiss PRIVATE
   ${vdpu_driver_SOURCE_DIR}
   ${vdpu_driver_SOURCE_DIR}/include
