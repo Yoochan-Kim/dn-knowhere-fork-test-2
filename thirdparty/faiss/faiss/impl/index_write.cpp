@@ -1005,7 +1005,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
                 : dynamic_cast<const IndexHNSWProductResidualQuantizer*>(idx)   ? fourcc("IHN6")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizerCosine*>(idx)   ? fourcc("IHN5")
                                                                 : 0;
-        FAISS_THROW_IF_NOT(h != 0);
+        FAISS_THROW_IF_NOT(h != 0); // TODO(yoochan.kim): write_index doesn't have dynamic_cast logic for VdpuIndexHNSW. When index.Size() is called, it will throw an error.
         WRITE1(h);
         write_index_header(idxhnsw, f);
         if (h == fourcc("IHNc")) {

@@ -330,10 +330,14 @@ class BaseFaissRegularIndexNode : public BaseFaissIndexNode {
         // a temporary yet expensive workaround
         faiss::cppcontrib::knowhere::CountSizeIOWriter writer;
         for (const auto& index : indexes) {
-            faiss::write_index(index.get(), &writer);
+            faiss::write_index(index.get(), &writer); 
+            /***
+            * TODO(yoochan.kim)
+            * faiss/impl/index_write.cpp::write_index doesn't have dynamic_cast logic for VdpuIndexHNSW. 
+            * When index.Size() is called, it will throw an error.
+            ***/
         }
 
-        // todo
         return writer.total_size;
     }
 
