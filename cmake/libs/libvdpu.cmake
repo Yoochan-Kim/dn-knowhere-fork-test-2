@@ -63,9 +63,9 @@ target_include_directories(vdpu_faiss PRIVATE
 )
 
 # When you don't want to use mockup,
-# target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
+target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
 # When you want to use mockup,
-target_compile_definitions(vdpu_faiss PRIVATE VDPU_MOCKUP FINTEGER=int)
+# target_compile_definitions(vdpu_faiss PRIVATE VDPU_MOCKUP FINTEGER=int)
 
 target_compile_options(vdpu_faiss PRIVATE -msse4.2 -mpopcnt)
 

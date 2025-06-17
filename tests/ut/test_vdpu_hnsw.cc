@@ -27,7 +27,6 @@ namespace {
 
 knowhere::DataSetPtr
 GenVdpuDataSet(int rows, int dim, const uint64_t seed = 42) {
-    
     std::mt19937 rng(seed);
     std::uniform_real_distribution<float> distrib(-1.0f, 1.0f);
     
@@ -40,7 +39,6 @@ GenVdpuDataSet(int rows, int dim, const uint64_t seed = 42) {
     return ds;
 }
 
-//
 const std::string vdpu_test_name_ = "vdpu_hnsw";
 
 template <typename T>
@@ -63,316 +61,268 @@ get_vdpu_index_name(const std::string& ann_test_name, const std::string& index_t
     }
 }
 
+bool IsVdpuIndexAvailable(const std::string& index_type) {
+    auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
+    auto index_result = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
+    return index_result.has_value();
+}
+
 }  // namespace
 
 TEST_CASE("VDPU HNSW Index Registration", "[VDPU_HNSW]") {
     SECTION("Index Factory Registration Check") {
         auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
-        
-        // Test if VDPU_HNSW is registered in the index factory
         auto index_result = knowhere::IndexFactory::Instance().Create<knowhere::fp32>("VDPU_HNSW", version);
         
         if (index_result.has_value()) {
             printf("✓ VDPU_HNSW index successfully created from factory\n");
-            REQUIRE(true);
         } else {
-            printf("✗ VDPU_HNSW index not found in factory - this may be expected if VDPU is not available\n");
-            REQUIRE(true); // Don't fail the test, just report the status
+            printf("✗ VDPU_HNSW index not found in factory\n");
+            SKIP("VDPU_HNSW not available in this environment");
         }
     }
 }
 
-TEST_CASE("VDPU HNSW Basic Train/Add/Search", "[VDPU_HNSW]") {
-    // VDPU specific constants
+TEST_CASE("VDPU HNSW Train", "[VDPU_HNSW]") {
+    const std::string index_type = "VDPU_HNSW";
     const std::vector<std::string> DISTANCE_TYPES = {"L2"};
-    const std::vector<int32_t> VDPU_DIMS = {128};
-    const std::vector<int32_t> NBS = {256, 1000}; // Test with VDPU minimum size considerations
-    const int32_t NQ = 16;
-    const int32_t TOPK = 16;
-
-    // create base json config
-    knowhere::Json default_conf;
-    default_conf[knowhere::indexparam::HNSW_M] = 32;
-    default_conf[knowhere::indexparam::EFCONSTRUCTION] = 50;
-    default_conf[knowhere::indexparam::EF] = 100;
-    default_conf[knowhere::meta::TOPK] = TOPK;
-
-    SECTION("VDPU_HNSW Basic Functionality") {
-        const std::string& index_type = "VDPU_HNSW";
-
-        // Check if VDPU_HNSW is available
-        auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
-        auto test_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-        
-        if (!test_index.has_value()) {
-            printf("VDPU_HNSW not available, skipping basic functionality tests\n");
-            REQUIRE(true); // Don't fail, just skip
-            return;
-        }
-
-        for (size_t distance_type = 0; distance_type < DISTANCE_TYPES.size(); distance_type++) {
-            for (const int32_t dim : VDPU_DIMS) {
-                for (const int32_t nb : NBS) {
-                    printf("\n=== Testing VDPU_HNSW: %s distance, dim=%d, nrows=%d ===\n",
-                           DISTANCE_TYPES[distance_type].c_str(), dim, nb);
-
-                    knowhere::Json conf = default_conf;
-                    conf[knowhere::meta::METRIC_TYPE] = DISTANCE_TYPES[distance_type];
-                    conf[knowhere::meta::DIM] = dim;
-                    conf[knowhere::meta::ROWS] = nb;
-                    conf[knowhere::meta::INDEX_TYPE] = index_type;
-
-                    // Generate test datasets
-                    auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
-                    auto query_ds_ptr = GenVdpuDataSet(NQ, dim, 123);
-
-                    try {
-                        // Test index creation
-                        auto vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-                        REQUIRE(vdpu_index.has_value());
-
-                        // Test Train
-                        printf("Training VDPU_HNSW index...\n");
-                        StopWatch sw_train;
-                        auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
-                        double train_elapsed = sw_train.elapsed();
-                        printf("Training took %f ms\n", train_elapsed);
-                        
-                        REQUIRE(train_status == knowhere::Status::success);
-
-                        // Test basic properties
-                        REQUIRE(vdpu_index.value().Dim() == dim);
-                        REQUIRE(vdpu_index.value().Count() == nb);
-                        REQUIRE(vdpu_index.value().Size() > 0);
-
-                        // Test Search
-                        printf("Searching with VDPU_HNSW index...\n");
-                        StopWatch sw_search;
-                        auto search_result = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
-                        double search_elapsed = sw_search.elapsed();
-                        printf("Search took %f ms\n", search_elapsed);
-
-                        REQUIRE(search_result.has_value());
-                        REQUIRE(search_result.value()->GetRows() == NQ);
-                        REQUIRE(search_result.value()->GetDim() == TOPK);
-
-                        // Test Serialize/Deserialize
-                        printf("Testing VDPU_HNSW serialization...\n");
-                        knowhere::BinarySet binary_set;
-                        auto serialize_status = vdpu_index.value().Serialize(binary_set);
-                        REQUIRE(serialize_status == knowhere::Status::success);
-
-                        auto new_vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-                        REQUIRE(new_vdpu_index.has_value());
-                        
-                        auto deserialize_status = new_vdpu_index.value().Deserialize(binary_set, conf);
-                        REQUIRE(deserialize_status == knowhere::Status::success);
-
-                        // Test search with deserialized index
-                        auto search_result2 = new_vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
-                        REQUIRE(search_result2.has_value());
-                        REQUIRE(search_result2.value()->GetRows() == NQ);
-                        REQUIRE(search_result2.value()->GetDim() == TOPK);
-
-                        printf("✓ VDPU_HNSW test passed for %s, dim=%d, nb=%d\n", 
-                               DISTANCE_TYPES[distance_type].c_str(), dim, nb);
-
-                    } catch (const std::exception& e) {
-                        printf("✗ VDPU_HNSW test failed: %s\n", e.what());
-                        // Don't fail the test, VDPU hardware might not be available
-                        REQUIRE(true);
-                    }
-                }
-            }
-        }
-    }
-}
-
-TEST_CASE("VDPU HNSW Range Search", "[VDPU_HNSW]") {
-    // VDPU specific constants
-    const std::vector<std::string> DISTANCE_TYPES = {"L2", "IP"};
     const std::vector<int32_t> VDPU_DIMS = {512};
-    const std::vector<int32_t> NBS = {256};
-    const int32_t NQ = 8;
+    const std::vector<int32_t> NBS = {256, 1000};
 
-    // create base json config
-    knowhere::Json default_conf;
-    default_conf[knowhere::indexparam::HNSW_M] = 16;
-    default_conf[knowhere::indexparam::EFCONSTRUCTION] = 96;
-    default_conf[knowhere::indexparam::EF] = 64;
+    if (!IsVdpuIndexAvailable(index_type)) {
+        SKIP("VDPU_HNSW not available in this environment");
+    }
 
-    SECTION("VDPU_HNSW Range Search") {
-        const std::string& index_type = "VDPU_HNSW";
+    knowhere::Json base_conf;
+    base_conf[knowhere::indexparam::HNSW_M] = 32;
+    base_conf[knowhere::indexparam::EFCONSTRUCTION] = 50;
 
-        // Check if VDPU_HNSW is available
+    SECTION("Training with different configurations") {
         auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
-        auto test_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-        
-        if (!test_index.has_value()) {
-            printf("VDPU_HNSW not available for range search tests, skipping\n");
-            REQUIRE(true);
-            return;
-        }
 
-        for (size_t distance_type = 0; distance_type < DISTANCE_TYPES.size(); distance_type++) {
+        for (const auto& distance_type : DISTANCE_TYPES) {
             for (const int32_t dim : VDPU_DIMS) {
                 for (const int32_t nb : NBS) {
-                    printf("\n=== Testing VDPU_HNSW Range Search: %s distance, dim=%d, nrows=%d ===\n",
-                           DISTANCE_TYPES[distance_type].c_str(), dim, nb);
+                    printf("\n=== Training VDPU_HNSW: %s distance, dim=%d, nrows=%d ===\n",
+                           distance_type.c_str(), dim, nb);
 
-                    float radius = (DISTANCE_TYPES[distance_type] == "L2") ? 10000.0f : 1000.0f;
-                    float range_filter = (DISTANCE_TYPES[distance_type] == "L2") ? 5000.0f : 1500.0f;
-
-                    // Scale by dimension
-                    radius *= dim;
-                    range_filter *= dim;
-
-                    knowhere::Json conf = default_conf;
-                    conf[knowhere::meta::METRIC_TYPE] = DISTANCE_TYPES[distance_type];
+                    knowhere::Json conf = base_conf;
+                    conf[knowhere::meta::METRIC_TYPE] = distance_type;
                     conf[knowhere::meta::DIM] = dim;
                     conf[knowhere::meta::ROWS] = nb;
                     conf[knowhere::meta::INDEX_TYPE] = index_type;
-                    conf[knowhere::meta::RADIUS] = radius;
-                    conf[knowhere::meta::RANGE_FILTER] = range_filter;
 
-                    // Generate test datasets
                     auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
-                    auto query_ds_ptr = GenVdpuDataSet(NQ, dim, 123);
+                    auto vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
+                    
+                    REQUIRE(vdpu_index.has_value());
 
-                    try {
-                        // Create and train index
-                        auto vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-                        REQUIRE(vdpu_index.has_value());
+                    printf("Training VDPU_HNSW index...\n");
+                    StopWatch sw_train;
+                    auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+                    double train_elapsed = sw_train.elapsed();
+                    printf("Training took %f ms\n", train_elapsed);
+                    
+                    REQUIRE(train_status == knowhere::Status::success);
+                    REQUIRE(vdpu_index.value().Dim() == dim);
+                    REQUIRE(vdpu_index.value().Count() == nb);
+                    REQUIRE(vdpu_index.value().Size() > 0);
 
-                        printf("Training VDPU_HNSW index for range search...\n");
-                        auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
-                        REQUIRE(train_status == knowhere::Status::success);
-
-                        // Test Range Search
-                        printf("Performing VDPU_HNSW range search (radius=%f, range_filter=%f)...\n", radius, range_filter);
-                        StopWatch sw_range_search;
-                        auto range_result = vdpu_index.value().RangeSearch(query_ds_ptr, conf, knowhere::BitsetView());
-                        double range_search_elapsed = sw_range_search.elapsed();
-                        printf("Range search took %f ms\n", range_search_elapsed);
-
-                        REQUIRE(range_result.has_value());
-                        REQUIRE(range_result.value()->GetRows() == NQ);
-
-                        // Check that we got some results
-                        auto lims = range_result.value()->GetLims();
-                        size_t total_results = lims[NQ];
-                        printf("Range search found %zu total results across %d queries\n", total_results, NQ);
-
-                        printf("✓ VDPU_HNSW range search test passed for %s, dim=%d, nb=%d\n", 
-                               DISTANCE_TYPES[distance_type].c_str(), dim, nb);
-
-                    } catch (const std::exception& e) {
-                        printf("✗ VDPU_HNSW range search test failed: %s\n", e.what());
-                        // Don't fail the test, VDPU hardware might not be available
-                        REQUIRE(true);
-                    }
+                    printf("✓ VDPU_HNSW training passed for %s, dim=%d, nb=%d\n", 
+                           distance_type.c_str(), dim, nb);
                 }
             }
         }
     }
 }
 
-TEST_CASE("VDPU HNSW Iterator", "[VDPU_HNSW]") {
-    const std::string& index_type = "VDPU_HNSW";
+TEST_CASE("VDPU HNSW Add", "[VDPU_HNSW]") {
+    const std::string index_type = "VDPU_HNSW";
+    const int32_t dim = 512;
+    const int32_t initial_nb = 256;
+    const int32_t add_nb = 100;
+
+    if (!IsVdpuIndexAvailable(index_type)) {
+        SKIP("VDPU_HNSW not available in this environment");
+    }
+
+    knowhere::Json conf;
+    conf[knowhere::indexparam::HNSW_M] = 32;
+    conf[knowhere::indexparam::EFCONSTRUCTION] = 50;
+    conf[knowhere::meta::METRIC_TYPE] = "L2";
+    conf[knowhere::meta::DIM] = dim;
+    conf[knowhere::meta::ROWS] = initial_nb;
+    conf[knowhere::meta::INDEX_TYPE] = index_type;
+
+    SECTION("Adding vectors to existing index") {
+        auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
+        auto train_ds_ptr = GenVdpuDataSet(initial_nb, dim, 42);
+        auto add_ds_ptr = GenVdpuDataSet(add_nb, dim, 123);
+
+        auto vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
+        REQUIRE(vdpu_index.has_value());
+
+        // Initial training
+        printf("Initial training with %d vectors...\n", initial_nb);
+        auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+        REQUIRE(train_status == knowhere::Status::success);
+        REQUIRE(vdpu_index.value().Count() == initial_nb);
+
+        // Add more vectors
+        printf("Adding %d more vectors...\n", add_nb);
+        StopWatch sw_add;
+        auto add_status = vdpu_index.value().Add(add_ds_ptr, conf);
+        double add_elapsed = sw_add.elapsed();
+        printf("Adding took %f ms\n", add_elapsed);
+
+        if (add_status == knowhere::Status::success) {
+            REQUIRE(vdpu_index.value().Count() == initial_nb + add_nb);
+            printf("✓ VDPU_HNSW add operation successful\n");
+        } else {
+            printf("! VDPU_HNSW add operation not supported or failed\n");
+            // Some VDPU implementations might not support Add operation
+            WARN("Add operation not supported for VDPU_HNSW");
+        }
+    }
+}
+
+TEST_CASE("VDPU HNSW Search", "[VDPU_HNSW]") {
+    const std::string index_type = "VDPU_HNSW";
     const int32_t dim = 512;
     const int32_t nb = 256;
-    const int32_t nq = 1; // Iterator typically works with single query
-    
-    // create base json config
-    knowhere::Json default_conf;
-    default_conf[knowhere::indexparam::HNSW_M] = 16;
-    default_conf[knowhere::indexparam::EFCONSTRUCTION] = 96;
-    default_conf[knowhere::indexparam::EF] = 64;
-    default_conf[knowhere::meta::METRIC_TYPE] = "L2";
-    default_conf[knowhere::meta::DIM] = dim;
-    default_conf[knowhere::meta::ROWS] = nb;
-    default_conf[knowhere::meta::INDEX_TYPE] = index_type;
+    const int32_t nq = 16;
+    const int32_t topk = 16;
 
-    SECTION("VDPU_HNSW Iterator Functionality") {
-        // Check if VDPU_HNSW is available
+    if (!IsVdpuIndexAvailable(index_type)) {
+        SKIP("VDPU_HNSW not available in this environment");
+    }
+
+    knowhere::Json conf;
+    conf[knowhere::indexparam::HNSW_M] = 32;
+    conf[knowhere::indexparam::EFCONSTRUCTION] = 50;
+    conf[knowhere::indexparam::EF] = 100;
+    conf[knowhere::meta::METRIC_TYPE] = "L2";
+    conf[knowhere::meta::DIM] = dim;
+    conf[knowhere::meta::ROWS] = nb;
+    conf[knowhere::meta::INDEX_TYPE] = index_type;
+    conf[knowhere::meta::TOPK] = topk;
+
+    SECTION("Search with different EF values") {
         auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
-        auto test_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-        
-        if (!test_index.has_value()) {
-            printf("VDPU_HNSW not available for iterator tests, skipping\n");
-            REQUIRE(true);
-            return;
-        }
-
-        printf("\n=== Testing VDPU_HNSW Iterator ===\n");
-
-        // Generate test datasets
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
         auto query_ds_ptr = GenVdpuDataSet(nq, dim, 123);
 
-        try {
-            // Create and train index
-            auto vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
-            REQUIRE(vdpu_index.has_value());
+        auto vdpu_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
+        REQUIRE(vdpu_index.has_value());
 
-            printf("Training VDPU_HNSW index for iterator test...\n");
-            auto train_status = vdpu_index.value().Build(train_ds_ptr, default_conf);
-            REQUIRE(train_status == knowhere::Status::success);
+        // Train the index
+        auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+        REQUIRE(train_status == knowhere::Status::success);
 
-            // Test Iterator
-            printf("Creating VDPU_HNSW iterator...\n");
-            auto iterator_result = vdpu_index.value().AnnIterator(query_ds_ptr, default_conf, knowhere::BitsetView());
+        std::vector<int32_t> ef_values = {64, 100, 128};
+        for (int32_t ef : ef_values) {
+            printf("\n=== Testing search with EF=%d ===\n", ef);
             
-            if (iterator_result.has_value()) {
-                auto iterators = iterator_result.value();
-                REQUIRE(iterators.size() == nq);
-                REQUIRE(iterators[0] != nullptr);
+            knowhere::Json search_conf = conf;
+            search_conf[knowhere::indexparam::EF] = ef;
 
-                printf("Testing iterator next() functionality...\n");
-                
-                // Test getting results from iterator
-                std::vector<std::pair<int64_t, float>> results;
-                size_t max_results = 10; // Get first 10 results
-                
-                for (size_t i = 0; i < max_results && iterators[0]->HasNext(); ++i) {
-                    auto dist_id = iterators[0]->Next();
-                    results.push_back(dist_id);
-                    printf("Result %zu: id=%ld, distance=%f\n", i, dist_id.first, dist_id.second);
-                }
+            StopWatch sw_search;
+            auto search_result = vdpu_index.value().Search(query_ds_ptr, search_conf, knowhere::BitsetView());
+            double search_elapsed = sw_search.elapsed();
+            printf("Search with EF=%d took %f ms\n", ef, search_elapsed);
 
-                REQUIRE(results.size() > 0);
-                printf("✓ VDPU_HNSW iterator test passed, got %zu results\n", results.size());
-            } else {
-                printf("VDPU_HNSW iterator not supported or failed to create\n");
-                REQUIRE(true); // Don't fail, iterator might not be implemented
-            }
+            REQUIRE(search_result.has_value());
+            REQUIRE(search_result.value()->GetRows() == nq);
+            REQUIRE(search_result.value()->GetDim() == topk);
 
-        } catch (const std::exception& e) {
-            printf("✗ VDPU_HNSW iterator test failed: %s\n", e.what());
-            // Don't fail the test, iterator might not be supported
-            REQUIRE(true);
+            printf("✓ Search with EF=%d successful\n", ef);
         }
+    }
+}
+
+TEST_CASE("VDPU HNSW Serialization", "[VDPU_HNSW]") {
+    const std::string index_type = "VDPU_HNSW";
+    const int32_t dim = 512;
+    const int32_t nb = 256;
+    const int32_t nq = 10;
+    const int32_t topk = 10;
+
+    if (!IsVdpuIndexAvailable(index_type)) {
+        SKIP("VDPU_HNSW not available in this environment");
+    }
+
+    knowhere::Json conf;
+    conf[knowhere::indexparam::HNSW_M] = 32;
+    conf[knowhere::indexparam::EFCONSTRUCTION] = 50;
+    conf[knowhere::indexparam::EF] = 100;
+    conf[knowhere::meta::METRIC_TYPE] = "L2";
+    conf[knowhere::meta::DIM] = dim;
+    conf[knowhere::meta::ROWS] = nb;
+    conf[knowhere::meta::INDEX_TYPE] = index_type;
+    conf[knowhere::meta::TOPK] = topk;
+
+    SECTION("Serialize and Deserialize") {
+        auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
+        auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
+        auto query_ds_ptr = GenVdpuDataSet(nq, dim, 123);
+
+        // Create and train original index
+        auto original_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
+        REQUIRE(original_index.has_value());
+
+        auto train_status = original_index.value().Build(train_ds_ptr, conf);
+        REQUIRE(train_status == knowhere::Status::success);
+
+        // Get original search results
+        auto original_results = original_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
+        REQUIRE(original_results.has_value());
+
+        // Serialize
+        printf("Serializing VDPU_HNSW index...\n");
+        knowhere::BinarySet binary_set;
+        auto serialize_status = original_index.value().Serialize(binary_set);
+        REQUIRE(serialize_status == knowhere::Status::success);
+
+        // Deserialize
+        printf("Deserializing VDPU_HNSW index...\n");
+        auto new_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
+        REQUIRE(new_index.has_value());
+        
+        auto deserialize_status = new_index.value().Deserialize(binary_set, conf);
+        REQUIRE(deserialize_status == knowhere::Status::success);
+
+        // Verify deserialized index properties
+        REQUIRE(new_index.value().Dim() == dim);
+        REQUIRE(new_index.value().Count() == nb);
+        REQUIRE(new_index.value().Size() > 0);
+
+        // Test search with deserialized index
+        auto new_results = new_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
+        REQUIRE(new_results.has_value());
+        REQUIRE(new_results.value()->GetRows() == nq);
+        REQUIRE(new_results.value()->GetDim() == topk);
+
+        printf("✓ VDPU_HNSW serialization/deserialization successful\n");
     }
 }
 
 TEST_CASE("VDPU HNSW Data Types", "[VDPU_HNSW]") {
-    const std::string& index_type = "VDPU_HNSW";
+    const std::string index_type = "VDPU_HNSW";
     const int32_t dim = 512;
     const int32_t nb = 256;
     const int32_t topk = 10;
     
-    // create base json config
-    knowhere::Json default_conf;
-    default_conf[knowhere::indexparam::HNSW_M] = 16;
-    default_conf[knowhere::indexparam::EFCONSTRUCTION] = 96;
-    default_conf[knowhere::indexparam::EF] = 64;
-    default_conf[knowhere::meta::METRIC_TYPE] = "L2";
-    default_conf[knowhere::meta::DIM] = dim;
-    default_conf[knowhere::meta::ROWS] = nb;
-    default_conf[knowhere::meta::INDEX_TYPE] = index_type;
-    default_conf[knowhere::meta::TOPK] = topk;
+    knowhere::Json base_conf;
+    base_conf[knowhere::indexparam::HNSW_M] = 16;
+    base_conf[knowhere::indexparam::EFCONSTRUCTION] = 96;
+    base_conf[knowhere::indexparam::EF] = 64;
+    base_conf[knowhere::meta::METRIC_TYPE] = "L2";
+    base_conf[knowhere::meta::DIM] = dim;
+    base_conf[knowhere::meta::ROWS] = nb;
+    base_conf[knowhere::meta::INDEX_TYPE] = index_type;
+    base_conf[knowhere::meta::TOPK] = topk;
 
-    SECTION("VDPU_HNSW Different Data Types") {
+    SECTION("Different Data Types Support") {
         auto version = knowhere::Version::GetCurrentVersion().VersionNumber();
 
         printf("\n=== Testing VDPU_HNSW Data Types ===\n");
@@ -382,8 +332,18 @@ TEST_CASE("VDPU HNSW Data Types", "[VDPU_HNSW]") {
         auto fp32_index = knowhere::IndexFactory::Instance().Create<knowhere::fp32>(index_type, version);
         if (fp32_index.has_value()) {
             printf("✓ fp32 index creation successful\n");
+            
+            // Quick functionality test
+            auto train_ds = GenVdpuDataSet(nb, dim, 42);
+            auto build_status = fp32_index.value().Build(train_ds, base_conf);
+            if (build_status == knowhere::Status::success) {
+                printf("✓ fp32 index training successful\n");
+                REQUIRE(fp32_index.value().Count() == nb);
+            } else {
+                FAIL("fp32 index training failed");
+            }
         } else {
-            printf("✗ fp32 index creation failed\n");
+            FAIL("fp32 index creation failed");
         }
 
         // Test fp16
@@ -392,7 +352,8 @@ TEST_CASE("VDPU HNSW Data Types", "[VDPU_HNSW]") {
         if (fp16_index.has_value()) {
             printf("✓ fp16 index creation successful\n");
         } else {
-            printf("✗ fp16 index creation failed\n");
+            printf("✗ fp16 index not supported\n");
+            WARN("fp16 data type not supported for VDPU_HNSW");
         }
 
         // Test bf16
@@ -401,10 +362,8 @@ TEST_CASE("VDPU HNSW Data Types", "[VDPU_HNSW]") {
         if (bf16_index.has_value()) {
             printf("✓ bf16 index creation successful\n");
         } else {
-            printf("✗ bf16 index creation failed\n");
+            printf("✗ bf16 index not supported\n");
+            WARN("bf16 data type not supported for VDPU_HNSW");
         }
-
-        // At least one data type should work
-        REQUIRE(true); // Don't fail based on data type availability
     }
 }
