@@ -13,6 +13,10 @@
 using namespace faiss;
 using namespace faiss::vdpu;
 
+//TODO: remove these constants after vdpu_interface.h is updated
+constexpr int XDMA_CARD_INDEX = 0;
+constexpr int QDMA_CARD_INDEX = 100;
+
 class VdpuHNSWTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
@@ -20,10 +24,18 @@ protected:
         shared_config_ = std::make_shared<VdpuConfig>();
         shared_config_->vdpu_min_idset_size_ = 100;  // Minimum size for VDPU processing
         shared_config_->vdpu_sw_reset = false;       // Disable software reset
-        shared_config_->vdpu_card_index = {0};       // Use first VDPU card
 
-        // Create shared VDPU HNSW instance
+        shared_config_->vdpu_card_index = {XDMA_CARD_INDEX};       // Use first XDMA VDPU card
         shared_hnsw_ = std::make_unique<VdpuHNSW>(16, 512, METRIC_L2, shared_config_.get());
+        if (shared_hnsw_->is_vdpu_available()) {
+            return;
+        }
+        shared_config_->vdpu_card_index = {QDMA_CARD_INDEX};       // Use first QDMA VDPU card
+        shared_hnsw_ = std::make_unique<VdpuHNSW>(16, 512, METRIC_L2, shared_config_.get());
+        if (shared_hnsw_->is_vdpu_available()) {
+            return;
+        }
+        GTEST_FAIL() << "No VDPU card available";
     }
 
     static void TearDownTestSuite() {
@@ -166,9 +178,12 @@ TEST_F(VdpuDistanceComputerTest, operator_fallback) {
     std::vector<float> vec1(dimension_, 1.0f);
     std::vector<float> vec2(dimension_, 2.0f);
 
+
     auto expected_dist = l2_distance_sq(vec1, vec2, dimension_);
+    vdpu_->setIsCosine(false);
 
     index_->add(1, vec2.data());
+    vdpu_->write_vector(0, vec2);
 
     dist_computer_->set_query(vec1.data());
     auto dist = dist_computer_->operator()(0);
@@ -180,9 +195,12 @@ TEST_F(VdpuDistanceComputerTest, symmetric_dis_fallback) {
     std::vector<float> vec2(dimension_, 2.0f);
 
     auto expected_dist = l2_distance_sq(vec1, vec2, dimension_);
+    vdpu_->setIsCosine(false);
 
     index_->add(1, vec1.data());
+    vdpu_->write_vector(0, vec1);
     index_->add(1, vec2.data());
+    vdpu_->write_vector(1, vec2);
 
     dist_computer_->set_query(vec1.data());
     auto dist = dist_computer_->symmetric_dis_fallback(0, 1);

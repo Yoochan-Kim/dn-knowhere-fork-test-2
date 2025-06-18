@@ -11,26 +11,33 @@
 
 using namespace faiss;
 
+//TODO: remove these constants after vdpu_interface.h is updated
+constexpr int XDMA_CARD_INDEX = 0;
+constexpr int QDMA_CARD_INDEX = 100;
+
 class VdpuIndexHnswTest : public ::testing::Test {
-protected:
+   protected:
     void SetUp() override {
         // Initialize VDPU configuration
         vdpu_config.vdpu_min_idset_size_ = 32;
-        vdpu_config.vdpu_sw_reset = true;
+        vdpu_config.vdpu_sw_reset = false;
         vdpu_config.log_idset = true;
-        vdpu_config.vdpu_card_index = {0};
 
-        // Create index instance
-        try {
-            index = new faiss::VdpuIndexHNSW(dimension, M, METRIC_L2, vdpu_config);
-        } catch (const std::exception& e) {
-            std::cerr << "Failed to initialize VDPU: " << e.what() << std::endl;
-            return;
+        vdpu_config.vdpu_card_index = {XDMA_CARD_INDEX};
+        index = new faiss::VdpuIndexHNSW(dimension, M, METRIC_L2, vdpu_config);
+
+        if (!index->vdpu_hnsw.is_vdpu_available()) {
+            vdpu_config.vdpu_card_index = {QDMA_CARD_INDEX};
+            index = new faiss::VdpuIndexHNSW(
+                    dimension, M, METRIC_L2, vdpu_config);
         }
-        
+        if (!index->vdpu_hnsw.is_vdpu_available()) {
+            GTEST_FAIL() << "No VDPU card available";
+        }
+
         // Create training vectors
         train_vectors = rt_utils::normed_vector_gen(dimension, num_vectors, 47);
-        
+
         // Create query vectors
         query_vectors = rt_utils::normed_vector_gen(dimension, num_queries, 47);
     }
@@ -102,7 +109,7 @@ TEST_F(VdpuIndexHnswTest, ConstructorTest) {
     
     // Test VDPU config is properly set
     EXPECT_TRUE(index->vdpu_hnsw.config_);
-    EXPECT_TRUE(index->vdpu_hnsw.config_->vdpu_sw_reset);
+    EXPECT_FALSE(index->vdpu_hnsw.config_->vdpu_sw_reset);
     EXPECT_TRUE(index->vdpu_hnsw.config_->log_idset);
     EXPECT_EQ(index->vdpu_hnsw.config_->vdpu_min_idset_size_, 32);
     EXPECT_EQ(index->vdpu_hnsw.config_->check_vdpu_work_condition(num_vectors), true);
