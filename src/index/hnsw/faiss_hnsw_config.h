@@ -298,20 +298,39 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
         return Status::success;
     }
  private:
+    /*
+    * NOTE(yoochan.kim)
+    * Complex input validation is needed because users may provide invalid vdpu card index formats. 
+    * This validation logic can be separated in the future.
+    */
     std::vector<size_t> parseCardIndices() const {
         std::vector<size_t> indices;
-        const std::string& str = vdpu_card_index.value_or("0");
-        
+        const std::string& str = vdpu_card_index.value_or("100");
         std::istringstream ss(str);
         std::string token;
         
         while (std::getline(ss, token, ',')) {
+            token.erase(std::remove_if(token.begin(), token.end(), ::isspace), token.end());
+            
+            if (token.empty()) {
+                continue;
+            }
+            
             try {
-                indices.push_back(std::stoull(token));
-            } catch (...) {}
+                size_t value = std::stoull(token);
+                indices.push_back(value);
+            } catch (const std::invalid_argument& e) {
+                LOG_KNOWHERE_WARNING_ << "Invalid card index format: " << token;
+                // TODO(yoochan.kim): Consider throwing exception instead of skipping invalid tokens
+                // KNOWHERE_THROW_FMT("Invalid card index format: %s", token.c_str());
+            } catch (const std::out_of_range& e) {
+                LOG_KNOWHERE_WARNING_ << "Card index out of range: " << token;
+                // TODO(yoochan.kim): Consider throwing exception instead of skipping out-of-range tokens
+                // KNOWHERE_THROW_FMT("Card index out of range: %s", token.c_str());
+            }
         }
         
-        return indices.empty() ? std::vector<size_t>{0} : indices;
+        return indices.empty() ? std::vector<size_t>{100} : indices;
     }
 };
 
