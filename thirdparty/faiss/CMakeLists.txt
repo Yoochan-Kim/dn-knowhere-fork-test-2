@@ -127,6 +127,9 @@ if(FAISS_ENABLE_VDPU)
     ${vdpu_driver_SOURCE_DIR}
     ${rt_utils_SOURCE_DIR}
   )
+endif()
+
+if(VDPU_MOCKUP)
   add_compile_definitions(VDPU_MOCKUP)
 endif()
 

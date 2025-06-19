@@ -1,0 +1,103 @@
+import argparse
+import os
+import subprocess
+import sys
+
+def main():
+    args = parse_argument()
+    check_build_options(args)
+
+    if args.clean:
+        reset_dirs()
+
+    if not args.clean:
+        if args.build:
+            reset_dirs()
+            run_cmake(args)
+            build()
+
+    if args.test:
+        run_ctest()
+
+def check_build_options(args):
+    # check if cmake build options are used with build
+    if not args.build:
+        if args.debug:
+            raise RuntimeError("--debug compile option must be used with --build")
+        if args.vdpu_mockup:
+            raise RuntimeError("--vdpu_mockup compile option must be used with --build")
+        if args.rt_utils_git_repo:
+            raise RuntimeError("--rt_utils_git_repo compile option must be used with --build")
+        if args.rt_utils_git_tag:
+            raise RuntimeError("--rt_utils_git_tag compile option must be used with --build")
+        if args.vdpu_driver_git_repo:
+            raise RuntimeError("--vdpu_driver_git_repo compile option must be used with --build")
+        if args.vdpu_driver_git_tag:
+            raise RuntimeError("--vdpu_driver_git_tag compile option must be used with --build")
+
+def run_ctest():
+    cwd = os.getcwd()
+    build_path = os.path.join(cwd, 'build')
+    os.chdir(build_path)
+    result = subprocess.call('ctest --output-on-failure', shell=True)
+    if result != 0:
+        raise RuntimeError('unittest failed!')
+    os.chdir(cwd)
+
+def build():
+    cwd = os.getcwd()
+    build_path = os.path.join(cwd, 'build')
+    os.chdir(build_path)
+
+    res = subprocess.call('make -j4', shell=True)
+    if res != 0:
+        raise RuntimeError('build failed!')
+    os.chdir(cwd)
+
+def run_cmake(args):
+    cmake_arg = 'cmake -S . -B build '
+    if args.debug:
+        cmake_arg += '-DDEBUG=ON '
+    if args.vdpu_mockup:
+        cmake_arg += '-DVDPU_MOCKUP=ON '
+    if args.vdpu_driver_git_repo:
+        cmake_arg += f'-DVDPU_DRIVER_GIT_REPO={args.vdpu_driver_git_repo} '
+    if args.vdpu_driver_git_tag:
+        cmake_arg += f'-DVDPU_DRIVER_GIT_TAG={args.vdpu_driver_git_tag} '
+    if args.rt_utils_git_repo:
+        cmake_arg += f'-DRT_UTILS_GIT_REPO={args.rt_utils_git_repo} '
+    if args.rt_utils_git_tag:
+        cmake_arg += f'-DRT_UTILS_GIT_TAG={args.rt_utils_git_tag} '
+
+    subprocess.run(cmake_arg, shell=True, check=True)
+
+def reset_dirs():
+    if os.path.exists('build'):
+        subprocess.run('rm -rf build', shell=True)
+        if os.path.exists('build/Testing'):
+            print("Warning: retry remove build/Testing dir with sudo, the dir is made by sudo ctest for vdpu test.")
+            # REMOVE build/Testing made by sudo
+            subprocess.run('sudo rm -rf build', shell=True, check=True)
+
+def parse_argument():
+    parser = argparse.ArgumentParser()
+    task_group = parser.add_argument_group('task', 'build, test, or etc')
+    task_group.add_argument("--build", help="run build before test", action="store_true")
+    task_group.add_argument("--test", help="run default unit tests and module tests", action="store_true")
+    task_group.add_argument("--clean", help="clean up the build & coverage directory", action="store_true")
+
+    build_options = parser.add_argument_group('build', 'build options must be used with \'--build\'')
+    build_options.add_argument("--debug", help="enable the DEBUG macro", action="store_true")
+    build_options.add_argument("--vdpu_mockup", help="add vdpu mockup for coverage test", action="store_true")
+    build_options.add_argument("--vdpu_driver_git_repo", type=str, help="custom git repo url for vdpu_driver")
+    build_options.add_argument("--vdpu_driver_git_tag", type=str, help="custom git tag (branch or commit SHA) for vdpu_driver")
+    build_options.add_argument("--rt_utils_git_repo", type=str, help="custom git repo url for rt_utils")
+    build_options.add_argument("--rt_utils_git_tag", type=str, help="custom git tag (branch or commit SHA) for rt_utils")
+
+    if len(sys.argv) == 1:
+        parser.print_help()
+        sys.exit()
+    return parser.parse_args()
+
+if __name__ == "__main__":
+    main()

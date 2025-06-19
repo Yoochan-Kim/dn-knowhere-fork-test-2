@@ -58,31 +58,43 @@ faiss/vdpu/
 ### Requirements
 - Permission to access VDPU driver and runtime library
 - CMake 3.10 or higher
-- C++14 compliant compiler
+- C++17 compliant compiler
 
 ### Build Steps
-1. Create and enter build directory
+1. Navigate to faiss directory
 ```bash
 cd dnknowhere/thirdparty/faiss
-rm -rf build && mkdir build && cd build
 ```
 
-2. Configure CMake
+2. Clean and build (all in one step)
 ```bash
-cmake ..
+python run_test.py --build
 ```
 
-3. Run build
+3. Build with debug mode (optional)
 ```bash
-make -j$(nproc)
+python run_test.py --build --debug
+```
+
+4. Build with VDPU mockup
+```bash
+python run_test.py --build --vdpu_mockup
 ```
 
 ## Testing
 
 ### Running Unit Tests
 ```bash
-cd build
-ctest -V  # Run only VDPU-related tests
+# Run tests only (build directory must exist)
+python run_test.py --test
+
+# Build and run tests in one command
+python run_test.py --build --test
+```
+
+### Clean Build Directory
+```bash
+python run_test.py --clean
 ```
 
 ### Test Categories
