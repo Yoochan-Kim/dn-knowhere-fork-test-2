@@ -3,11 +3,11 @@
  * @brief Implementation of VDPU-accelerated HNSW
  */
 
+#include <faiss/FaissHook.h>
 #include <faiss/IndexFlat.h>
 #include <faiss/impl/AuxIndexStructures.h>
 #include <faiss/vdpu/impl/VdpuHNSW.h>
 #include <vdpu_interface.h>
-#include <faiss/FaissHook.h>
 
 #include <algorithm>
 #include <iostream>

@@ -238,15 +238,24 @@ void hnsw_search(
  * Implementation of VdpuIndexHNSW
  **************************************************************/
 
-VdpuIndexHNSW::VdpuIndexHNSW(int d, int M, MetricType metric, const vdpu::VdpuConfig& config)
-        : IndexHNSW(new IndexFlat(d, metric), M), // This is a composite pattern of faiss
+VdpuIndexHNSW::VdpuIndexHNSW(
+        int d,
+        int M,
+        MetricType metric,
+        const vdpu::VdpuConfig& config)
+        : IndexHNSW(
+                  new IndexFlat(d, metric),
+                  M), // This is a composite pattern of faiss
           vdpu_hnsw(M, d, metric),
           vdpu_config_(std::make_unique<vdpu::VdpuConfig>(config)) {
     own_fields = true;
     vdpu_hnsw.set_config(vdpu_config_.get());
 }
 
-VdpuIndexHNSW::VdpuIndexHNSW(Index* storage, int M, const vdpu::VdpuConfig& config)
+VdpuIndexHNSW::VdpuIndexHNSW(
+        Index* storage,
+        int M,
+        const vdpu::VdpuConfig& config)
         : IndexHNSW(storage, M),
           vdpu_hnsw(M, storage->d, storage->metric_type),
           vdpu_config_(std::make_unique<vdpu::VdpuConfig>(config)) {
@@ -268,11 +277,11 @@ DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
     std::cout << "VdpuIndexHNSW: add called with n=" << n << std::endl;
-    
+
     if (!vdpu_hnsw.is_vdpu_available()) {
         throw std::runtime_error("VDPU is not properly initialized");
     }
-    
+
     vdpu_hnsw.add_vectors_to_vdpu_mem(
             n, x, ntotal); // ntotal이 마지막 벡터의 인덱스
 
