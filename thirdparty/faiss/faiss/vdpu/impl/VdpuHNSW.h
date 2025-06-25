@@ -53,13 +53,13 @@ struct VdpuDistanceComputer : DistanceComputer {
             FallbackFunc fallback_func);
 
     std::vector<std::pair<size_t, float>> calculate_distance_fallback(
-            std::vector<float> query_vec,
-            std::vector<size_t> indices);
+            const std::vector<float>& query_vec,
+            const std::vector<size_t>& indices);
     std::vector<std::pair<size_t, float>> calculate_distance(
-            std::vector<float> query_vec,
-            std::vector<size_t> indices);
+            const std::vector<float>& query_vec,
+            const std::vector<size_t>& indices);
     std::vector<std::pair<size_t, float>> calculate_distance(
-            std::vector<size_t> indices);
+            const std::vector<size_t>& indices);
 };
 
 /**
@@ -99,6 +99,13 @@ class VdpuHNSW : public HNSW {
     void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx);
     void reset();
 
+    void add_with_locks(
+            DistanceComputer& ptdis,
+            int pt_level,
+            int pt_id,
+            std::vector<omp_lock_t>& locks,
+            VisitedTable& vt,
+            bool keep_max_size_level0);
    private:
     void init_vdpu_engine();
 };
