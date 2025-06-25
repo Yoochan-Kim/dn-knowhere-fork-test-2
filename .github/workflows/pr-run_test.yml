@@ -20,7 +20,7 @@ env:
 jobs:
   ubuntu-22-04:
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
-    runs-on: rt-runner-ubuntu-22-04
+    runs-on: dnknowhere-runner-ubuntu-22-04
     timeout-minutes: 15
 
     steps:
@@ -40,7 +40,7 @@ jobs:
 
   ubuntu-24-04:
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
-    runs-on: rt-runner-ubuntu-24-04
+    runs-on: dnknowhere-runner-ubuntu-24-04
     timeout-minutes: 15
     steps:
       - name: Checkout repository

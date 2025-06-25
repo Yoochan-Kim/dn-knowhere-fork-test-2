@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   Commit-Message:
-    runs-on: rt-runner-ubuntu-24-04
+    runs-on: dnknowhere-runner-ubuntu-24-04
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun')))
     timeout-minutes: 5
     steps:
@@ -35,7 +35,7 @@ jobs:
           token: ${{ secrets.GH_TOKEN }}
 
   PR-Title:
-    runs-on: rt-runner-ubuntu-24-04
+    runs-on: dnknowhere-runner-ubuntu-24-04
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun')))
     timeout-minutes: 5
     steps:

@@ -6,7 +6,7 @@ on:
 jobs:
   pr-labeler:
     timeout-minutes: 5
-    runs-on: rt-runner-ubuntu-24-04
+    runs-on: dnknowhere-runner-ubuntu-24-04
     if: github.repository == 'dnload/dnknowhere'
 
     steps:
