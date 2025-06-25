@@ -51,6 +51,15 @@ struct VdpuDistanceComputer : DistanceComputer {
             const std::vector<float>& query_vec,
             const std::vector<size_t>& indices,
             FallbackFunc fallback_func);
+
+    std::vector<std::pair<size_t, float>> calculate_distance_fallback(
+            std::vector<float> query_vec,
+            std::vector<size_t> indices);
+    std::vector<std::pair<size_t, float>> calculate_distance(
+            std::vector<float> query_vec,
+            std::vector<size_t> indices);
+    std::vector<std::pair<size_t, float>> calculate_distance(
+            std::vector<size_t> indices);
 };
 
 /**

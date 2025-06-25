@@ -94,6 +94,48 @@ float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) {
     return fvec_L2sqr(vector_i.data(), vector_j.data(), index->d);
 }
 
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::
+        calculate_distance_fallback(
+                std::vector<float> query_vec,
+                std::vector<size_t> indices) {
+    std::vector<std::pair<size_t, float>> results;
+    for (size_t i = 0; i < indices.size(); i++) {
+        std::vector<float> vector_i(index->d);
+        index->storage->reconstruct(indices[i], vector_i.data());
+        results.push_back(std::make_pair(
+                indices[i],
+                fvec_L2sqr(query_vec.data(), vector_i.data(), index->d)));
+    }
+    return results;
+}
+
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
+        std::vector<float> query_vec,
+        std::vector<size_t> indices) {
+    std::vector<std::pair<size_t, float>> results;
+    try {
+        results = vdpu->calculate_distance(query_vec, indices);
+        if (!results.empty()) {
+            return results;
+        } else {
+            std::cout
+                    << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
+                    << "falling back to CPU calculation" << std::endl;
+            return calculate_distance_fallback(query_vec, indices);
+        }
+    } catch (const std::exception& e) {
+        std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
+                  << e.what() << ", falling back to CPU calculation"
+                  << std::endl;
+        return calculate_distance_fallback(query_vec, indices);
+    }
+}
+
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
+        std::vector<size_t> indices) {
+    return calculate_distance(query_buffer_, indices);
+}
+
 // VdpuHNSW implementation
 void VdpuHNSW::init_vdpu_engine() {
     try {
