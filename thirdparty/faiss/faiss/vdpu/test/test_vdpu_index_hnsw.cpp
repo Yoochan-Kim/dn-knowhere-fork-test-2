@@ -36,10 +36,12 @@ class VdpuIndexHnswTest : public ::testing::Test {
         }
 
         // Create training vectors
-        train_vectors = rt_utils::normed_vector_gen<float>(dimension, num_vectors, 47);
+        train_vectors =
+                rt_utils::normed_vector_gen<float>(dimension, num_vectors, 47);
 
         // Create query vectors
-        query_vectors = rt_utils::normed_vector_gen<float>(dimension, num_queries, 47);
+        query_vectors =
+                rt_utils::normed_vector_gen<float>(dimension, num_queries, 47);
     }
 
     void TearDown() override {

@@ -29,7 +29,7 @@ void hnsw_add_vertices(
     size_t ntotal = n0 + n;
     double t0 = getmillisecs();
     if (verbose) {
-        std::cout << "VdpuIndexHNSW: hnsw_add_vertices: adding " << n
+        std::cout << "[DEBUG] VdpuIndexHNSW: hnsw_add_vertices: adding " << n
                   << " elements on top of " << n0
                   << " (preset_levels=" << preset_levels << ")" << std::endl;
     }
@@ -41,7 +41,7 @@ void hnsw_add_vertices(
     int max_level = vdpu_hnsw.prepare_level_tab(n, preset_levels);
 
     if (verbose) {
-        std::cout << "VdpuIndexHNSW: hnsw_add_vertices: max_level = "
+        std::cout << "[DEBUG] VdpuIndexHNSW: hnsw_add_vertices: max_level = "
                   << max_level << std::endl;
     }
 
@@ -257,10 +257,8 @@ DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
 }
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
-    std::cout << "VdpuIndexHNSW: add called with n=" << n << std::endl;
-
     if (!vdpu_hnsw.is_vdpu_available()) {
-        throw std::runtime_error("VDPU is not properly initialized");
+        FAISS_THROW_MSG("VDPU is not properly initialized");
     }
 
     vdpu_hnsw.add_vectors_to_vdpu_mem(
