@@ -1,5 +1,5 @@
-name: PR run_test.py [build, test, debug]
-run-name: "${{github.triggering_actor}} - PR #${{ github.event.pull_request.number }} run_test [build, test, debug]"
+name: PR thirdparty/faiss/run_test.py [build, test, vdpu_mockup]
+run-name: "${{github.triggering_actor}} - PR #${{ github.event.pull_request.number }} run_test [build, test, vdpu_mockup]"
 
 on:
   pull_request:
@@ -18,7 +18,7 @@ env:
   USER_NAME: devops-dn
 
 jobs:
-  run_test-ubuntu-22-04:
+  ubuntu-22-04:
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
     runs-on: rt-runner-ubuntu-22-04
     timeout-minutes: 15
@@ -39,7 +39,7 @@ jobs:
         with:
           args: "--build --test --vdpu_mockup"
 
-  run_test-ubuntu-24-04:
+  ubuntu-24-04:
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
     runs-on: rt-runner-ubuntu-24-04
     timeout-minutes: 15
@@ -55,6 +55,5 @@ jobs:
           user_pat: ${{ secrets.GH_TOKEN }}
 
       - name: run_test.py
-        uses: ./.github/actions/run_test
-        with:
-          args: "--build --test --vdpu_mockup"
+        run: |
+          python3 third_party/faiss/run_test.py -build --test --vdpu_mockup
