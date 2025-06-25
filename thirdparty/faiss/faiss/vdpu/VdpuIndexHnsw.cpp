@@ -16,14 +16,6 @@ using MinimaxHeap = HNSW::MinimaxHeap;
 using storage_idx_t = HNSW::storage_idx_t;
 using NodeDistFarther = HNSW::NodeDistFarther;
 
-DistanceComputer* storage_distance_computer(const Index* storage) {
-    if (is_similarity_metric(storage->metric_type)) {
-        return new NegativeDistanceComputer(storage->get_distance_computer());
-    } else {
-        return storage->get_distance_computer();
-    }
-}
-
 // TODO: Needs to be optimised for VDPU
 void hnsw_add_vertices(
         VdpuIndexHNSW& index_hnsw,
@@ -33,7 +25,7 @@ void hnsw_add_vertices(
         bool verbose,
         bool preset_levels = false) {
     size_t d = index_hnsw.d;
-    vdpu::VdpuHNSW& hnsw = index_hnsw.vdpu_hnsw;
+    vdpu::VdpuHNSW& vdpu_hnsw = index_hnsw.vdpu_hnsw;
     size_t ntotal = n0 + n;
     double t0 = getmillisecs();
     if (verbose) {
@@ -46,7 +38,7 @@ void hnsw_add_vertices(
         return;
     }
 
-    int max_level = hnsw.prepare_level_tab(n, preset_levels);
+    int max_level = vdpu_hnsw.prepare_level_tab(n, preset_levels);
 
     if (verbose) {
         std::cout << "VdpuIndexHNSW: hnsw_add_vertices: max_level = "
@@ -66,7 +58,7 @@ void hnsw_add_vertices(
         // build histogram
         for (int i = 0; i < n; i++) {
             storage_idx_t pt_id = i + n0;
-            int pt_level = hnsw.levels[pt_id] - 1;
+            int pt_level = vdpu_hnsw.levels[pt_id] - 1;
             while (pt_level >= hist.size())
                 hist.push_back(0);
             hist[pt_level]++;
@@ -81,13 +73,13 @@ void hnsw_add_vertices(
         // bucket sort
         for (int i = 0; i < n; i++) {
             storage_idx_t pt_id = i + n0;
-            int pt_level = hnsw.levels[pt_id] - 1;
+            int pt_level = vdpu_hnsw.levels[pt_id] - 1;
             order[offsets[pt_level]++] = pt_id;
         }
     }
 
     idx_t check_period = InterruptCallback::get_period_hint(
-            max_level * index_hnsw.d * hnsw.efConstruction);
+            max_level * index_hnsw.d * vdpu_hnsw.efConstruction);
 
     { // perform add
         RandomGenerator rng2(789);
@@ -113,9 +105,6 @@ void hnsw_add_vertices(
             {
                 VisitedTable vt(ntotal);
 
-                // std::unique_ptr<DistanceComputer> dis(
-                //         storage_distance_computer(index_hnsw.storage));
-
                 std::unique_ptr<DistanceComputer> dis(
                         index_hnsw.get_distance_computer());
 
@@ -136,7 +125,7 @@ void hnsw_add_vertices(
                         continue;
                     }
 
-                    hnsw.add_with_locks(
+                    vdpu_hnsw.add_with_locks(
                             *dis,
                             pt_level,
                             pt_id,
@@ -189,9 +178,9 @@ void hnsw_search(
             "No storage index, please use IndexHNSWFlat (or variants) "
             "instead of IndexHNSW directly");
     const SearchParametersHNSW* params = nullptr;
-    const vdpu::VdpuHNSW& hnsw = index->vdpu_hnsw;
+    const vdpu::VdpuHNSW& vdpu_hnsw = index->vdpu_hnsw;
 
-    int efSearch = hnsw.efSearch;
+    int efSearch = vdpu_hnsw.efSearch;
     if (params_in) {
         params = dynamic_cast<const SearchParametersHNSW*>(params_in);
         FAISS_THROW_IF_NOT_MSG(params, "params type invalid");
@@ -200,7 +189,7 @@ void hnsw_search(
     size_t n1 = 0, n2 = 0, ndis = 0, nhops = 0;
 
     idx_t check_period = InterruptCallback::get_period_hint(
-            hnsw.max_level * index->d * efSearch);
+            vdpu_hnsw.max_level * index->d * efSearch);
 
     for (idx_t i0 = 0; i0 < n; i0 += check_period) {
         idx_t i1 = std::min(i0 + check_period, n);
@@ -218,7 +207,7 @@ void hnsw_search(
                 res.begin(i);
                 dis->set_query(x + i * index->d);
 
-                HNSWStats stats = hnsw.search(*dis, res, vt, params);
+                HNSWStats stats = vdpu_hnsw.search(*dis, res, vt, params);
                 n1 += stats.n1;
                 n2 += stats.n2;
                 ndis += stats.ndis;
@@ -243,13 +232,10 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         int M,
         MetricType metric,
         const vdpu::VdpuConfig& config)
-        : IndexHNSW(
-                  new IndexFlat(d, metric),
-                  M), // This is a composite pattern of faiss
-          vdpu_hnsw(M, d, metric),
-          vdpu_config_(std::make_unique<vdpu::VdpuConfig>(config)) {
+        : IndexHNSW(new IndexFlat(d, metric), M),
+          vdpu_hnsw(M, d, metric, &config) {
+    // new IndexFlat() is a composite pattern of faiss
     own_fields = true;
-    vdpu_hnsw.set_config(vdpu_config_.get());
 }
 
 VdpuIndexHNSW::VdpuIndexHNSW(
@@ -257,17 +243,12 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         int M,
         const vdpu::VdpuConfig& config)
         : IndexHNSW(storage, M),
-          vdpu_hnsw(M, storage->d, storage->metric_type),
-          vdpu_config_(std::make_unique<vdpu::VdpuConfig>(config)) {
-    vdpu_hnsw.set_config(vdpu_config_.get());
-}
+          vdpu_hnsw(M, storage->d, storage->metric_type, &config) {}
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
-    std::cout << "VdpuIndexHNSW: Destructor called" << std::endl;
     if (own_fields && storage) {
         delete storage;
         storage = nullptr;
-        std::cout << "VdpuIndexHNSW: Storage deleted" << std::endl;
     }
 }
 

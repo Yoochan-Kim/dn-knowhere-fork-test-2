@@ -36,10 +36,10 @@ class VdpuIndexHnswTest : public ::testing::Test {
         }
 
         // Create training vectors
-        train_vectors = rt_utils::normed_vector_gen(dimension, num_vectors, 47);
+        train_vectors = rt_utils::normed_vector_gen<float>(dimension, num_vectors, 47);
 
         // Create query vectors
-        query_vectors = rt_utils::normed_vector_gen(dimension, num_queries, 47);
+        query_vectors = rt_utils::normed_vector_gen<float>(dimension, num_queries, 47);
     }
 
     void TearDown() override {
@@ -121,17 +121,8 @@ TEST_F(VdpuIndexHnswTest, ConstructorTest) {
     EXPECT_EQ(index->d, dimension);
     EXPECT_EQ(index->metric_type, METRIC_L2);
     EXPECT_EQ(index->ntotal, 0);
-    EXPECT_EQ(index->vdpu_hnsw.dimension_, dimension);
-    EXPECT_EQ(index->vdpu_hnsw.metric_type_, METRIC_L2);
-
-    // Test VDPU config is properly set
-    EXPECT_TRUE(index->vdpu_hnsw.config_);
-    EXPECT_FALSE(index->vdpu_hnsw.config_->vdpu_sw_reset);
-    EXPECT_TRUE(index->vdpu_hnsw.config_->log_idset);
-    EXPECT_EQ(index->vdpu_hnsw.config_->vdpu_min_idset_size_, 32);
-    EXPECT_EQ(
-            index->vdpu_hnsw.config_->check_vdpu_work_condition(num_vectors),
-            true);
+    EXPECT_TRUE(index->vdpu_hnsw.is_vdpu_available());
+    EXPECT_TRUE(vdpu_config.check_vdpu_work_condition(num_vectors));
 }
 
 TEST_F(VdpuIndexHnswTest, AddVectorsTest) {

@@ -42,8 +42,5 @@ class VdpuIndexHNSW : public IndexHNSW {
             const SearchParameters* params_in) const override;
 
     DistanceComputer* get_distance_computer() const override;
-
-   private:
-    std::unique_ptr<vdpu::VdpuConfig> vdpu_config_; // VDPU configuration
 };
 } // namespace faiss
