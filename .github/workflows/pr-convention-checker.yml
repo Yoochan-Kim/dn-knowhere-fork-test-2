@@ -1,0 +1,47 @@
+name: convention-checker
+run-name: "${{github.triggering_actor}} - PR #${{ github.event.pull_request.number }} convention checker"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+  issue_comment:
+    types: [created]
+
+env:
+  COMMIT_MESSAGE_PATTERN: ${{ vars.COMMIT_MESSAGE_PATTERN }}
+  ETC_PATTERN: ${{ vars.ETC_PATTERN }}
+
+permissions: read-all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  Commit-Message:
+    runs-on: rt-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun')))
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Commit message check
+        uses: dnload/devops-actions/.github/actions/convention-check-commit@main
+        with:
+          commit_message_pattern: ${{ env.COMMIT_MESSAGE_PATTERN }}
+          etc_pattern: ${{ env.ETC_PATTERN }}
+          pull_request_url: ${{ github.event.pull_request.commits_url }}
+          token: ${{ secrets.GH_TOKEN }}
+
+  PR-Title:
+    runs-on: rt-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun')))
+    timeout-minutes: 5
+    steps:
+      - name: PR title check
+        uses: dnload/devops-actions/.github/actions/convention-check-pr-title@main
+        with:
+          pr_title: ${{ github.event.pull_request.title }}
+          pr_title_pattern: ${{ env.COMMIT_MESSAGE_PATTERN }}
+          etc_pattern: ${{ env.ETC_PATTERN }}
