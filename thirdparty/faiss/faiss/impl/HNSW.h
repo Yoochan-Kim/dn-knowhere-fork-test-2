@@ -232,6 +232,57 @@ struct HNSW {
             bool keep_max_size_level0 = false);
 
     void permute_entries(const idx_t* map);
+
+    static void shrink_neighbor_list_closer(
+            DistanceComputer& qdis,
+            std::priority_queue<NodeDistCloser>& resultSet1,
+            int max_size,
+            bool keep_max_size_level0 = false);
+
+    void add_link(
+            HNSW& hnsw,
+            DistanceComputer& qdis,
+            storage_idx_t src,
+            storage_idx_t dest,
+            int level,
+            bool keep_max_size_level0 = false);
+
+    void search_neighbors_to_add(
+            HNSW& hnsw,
+            DistanceComputer& qdis,
+            std::priority_queue<NodeDistCloser>& results,
+            int entry_point,
+            float d_entry_point,
+            int level,
+            VisitedTable& vt);
+
+    static HNSWStats greedy_update_nearest(
+            const HNSW& hnsw,
+            DistanceComputer& qdis,
+            int level,
+            storage_idx_t& nearest,
+            float& d_nearest);
+
+    static int search_from_candidates(
+            const HNSW& hnsw,
+            DistanceComputer& qdis,
+            ResultHandler<C>& res,
+            MinimaxHeap& candidates,
+            VisitedTable& vt,
+            HNSWStats& stats,
+            int level,
+            int nres_in = 0,
+            const SearchParametersHNSW* params = nullptr);
+
+    static std::priority_queue<HNSW::Node> search_from_candidate_unbounded(
+            const HNSW& hnsw,
+            const Node& node,
+            DistanceComputer& qdis,
+            int ef,
+            VisitedTable* vt,
+            HNSWStats& stats);
+
+    static int extract_k_from_ResultHandler(ResultHandler<C>& res);
 };
 
 struct HNSWStats {

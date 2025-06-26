@@ -269,7 +269,7 @@ void HNSW::shrink_neighbor_list(
     }
 }
 
-namespace {
+
 
 using storage_idx_t = HNSW::storage_idx_t;
 using NodeDistCloser = HNSW::NodeDistCloser;
@@ -280,11 +280,11 @@ using NodeDistFarther = HNSW::NodeDistFarther;
  **************************************************************/
 
 /// remove neighbors from the list to make it smaller than max_size
-void shrink_neighbor_list(
+void HNSW::shrink_neighbor_list_closer(
         DistanceComputer& qdis,
         std::priority_queue<NodeDistCloser>& resultSet1,
         int max_size,
-        bool keep_max_size_level0 = false) {
+        bool keep_max_size_level0) {
     if (resultSet1.size() < max_size) {
         return;
     }
@@ -296,7 +296,7 @@ void shrink_neighbor_list(
         resultSet1.pop();
     }
 
-    HNSW::shrink_neighbor_list(
+    shrink_neighbor_list(
             qdis, resultSet, returnlist, max_size, keep_max_size_level0);
 
     for (NodeDistFarther curen2 : returnlist) {
@@ -306,13 +306,13 @@ void shrink_neighbor_list(
 
 /// add a link between two elements, possibly shrinking the list
 /// of links to make room for it.
-void add_link(
+void HNSW::add_link(
         HNSW& hnsw,
         DistanceComputer& qdis,
         storage_idx_t src,
         storage_idx_t dest,
         int level,
-        bool keep_max_size_level0 = false) {
+        bool keep_max_size_level0) {
     size_t begin, end;
     hnsw.neighbor_range(src, level, &begin, &end);
     if (hnsw.neighbors[end - 1] == -1) {
@@ -337,7 +337,7 @@ void add_link(
         resultSet.emplace(qdis.symmetric_dis(src, neigh), neigh);
     }
 
-    shrink_neighbor_list(qdis, resultSet, end - begin, keep_max_size_level0);
+    shrink_neighbor_list_closer(qdis, resultSet, end - begin, keep_max_size_level0);
 
     // ...and back
     size_t i = begin;
@@ -352,7 +352,7 @@ void add_link(
 }
 
 /// search neighbors on a single level, starting from an entry point
-void search_neighbors_to_add(
+void HNSW::search_neighbors_to_add(
         HNSW& hnsw,
         DistanceComputer& qdis,
         std::priority_queue<NodeDistCloser>& results,
@@ -465,7 +465,7 @@ void search_neighbors_to_add(
  **************************************************************/
 
 /// greedily update a nearest vector at a given level
-HNSWStats greedy_update_nearest(
+HNSWStats HNSW::greedy_update_nearest(
         const HNSW& hnsw,
         DistanceComputer& qdis,
         int level,
@@ -550,7 +550,7 @@ HNSWStats greedy_update_nearest(
     }
 }
 
-} // namespace
+
 
 /// Finds neighbors and builds links with them, starting from an entry
 /// point. The own neighbor list is assumed to be locked.
@@ -571,7 +571,7 @@ void HNSW::add_links_starting_from(
     // but we can afford only this many neighbors
     int M = nb_neighbors(level);
 
-    ::faiss::shrink_neighbor_list(ptdis, link_targets, M, keep_max_size_level0);
+    shrink_neighbor_list_closer(ptdis, link_targets, M, keep_max_size_level0);
 
     std::vector<storage_idx_t> neighbors;
     neighbors.reserve(link_targets.size());
@@ -652,13 +652,13 @@ void HNSW::add_with_locks(
  * Searching
  **************************************************************/
 
-namespace {
+
 using MinimaxHeap = HNSW::MinimaxHeap;
 using Node = HNSW::Node;
 using C = HNSW::C;
 /** Do a BFS on the candidates list */
 
-int search_from_candidates(
+int HNSW::search_from_candidates(
         const HNSW& hnsw,
         DistanceComputer& qdis,
         ResultHandler<C>& res,
@@ -666,8 +666,8 @@ int search_from_candidates(
         VisitedTable& vt,
         HNSWStats& stats,
         int level,
-        int nres_in = 0,
-        const SearchParametersHNSW* params = nullptr) {
+        int nres_in,
+        const SearchParametersHNSW* params) {
     int nres = nres_in;
     int ndis = 0;
 
@@ -817,7 +817,7 @@ int search_from_candidates(
     return nres;
 }
 
-std::priority_queue<HNSW::Node> search_from_candidate_unbounded(
+std::priority_queue<HNSW::Node> HNSW::search_from_candidate_unbounded(
         const HNSW& hnsw,
         const Node& node,
         DistanceComputer& qdis,
@@ -948,7 +948,7 @@ std::priority_queue<HNSW::Node> search_from_candidate_unbounded(
 }
 
 // just used as a lower bound for the minmaxheap, but it is set for heap search
-int extract_k_from_ResultHandler(ResultHandler<C>& res) {
+int HNSW::extract_k_from_ResultHandler(ResultHandler<C>& res) {
     using RH = HeapBlockResultHandler<C>;
     if (auto hres = dynamic_cast<RH::SingleResultHandler*>(&res)) {
         return hres->k;
@@ -956,7 +956,7 @@ int extract_k_from_ResultHandler(ResultHandler<C>& res) {
     return 1;
 }
 
-} // anonymous namespace
+
 
 HNSWStats HNSW::search(
         DistanceComputer& qdis,
@@ -975,7 +975,7 @@ HNSWStats HNSW::search(
         float d_nearest = qdis(nearest);
 
         for (int level = max_level; level >= 1; level--) {
-            HNSWStats local_stats = greedy_update_nearest(
+            HNSWStats local_stats = HNSW::greedy_update_nearest(
                     *this, qdis, level, nearest, d_nearest);
             stats.combine(local_stats);
         }
@@ -986,7 +986,7 @@ HNSWStats HNSW::search(
 
             candidates.push(nearest, d_nearest);
 
-            search_from_candidates(
+            HNSW::search_from_candidates(
                     *this, qdis, res, candidates, vt, stats, 0, 0, params);
         } else {
             std::priority_queue<Node> top_candidates =
