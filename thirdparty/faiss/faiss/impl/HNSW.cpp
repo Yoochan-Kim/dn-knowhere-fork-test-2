@@ -986,7 +986,7 @@ HNSWStats HNSW::search(
 
             candidates.push(nearest, d_nearest);
 
-            HNSW::search_from_candidates(
+            search_from_candidates(
                     *this, qdis, res, candidates, vt, stats, 0, 0, params);
         } else {
             std::priority_queue<Node> top_candidates =

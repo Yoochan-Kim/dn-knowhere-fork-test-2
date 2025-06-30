@@ -113,6 +113,22 @@ struct IndexHNSW : Index {
     void permute_entries(const idx_t* perm);
 
     DistanceComputer* get_distance_computer() const override;
+
+    virtual void hnsw_add_vertices(
+            IndexHNSW& index_hnsw,
+            size_t n0,
+            size_t n,
+            const float* x,
+            bool verbose,
+            bool preset_levels);
+
+    template <class BlockResultHandler>
+    static void hnsw_search(
+            const IndexHNSW* index,
+            idx_t n,
+            const float* x,
+            BlockResultHandler& bres,
+            const SearchParameters* params);
 };
 
 /** Flat index topped with with a HNSW structure to access elements

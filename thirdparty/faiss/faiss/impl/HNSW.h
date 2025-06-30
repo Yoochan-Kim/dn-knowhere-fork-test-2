@@ -178,7 +178,7 @@ struct HNSW {
     /// add n random levels to table (for debugging...)
     void fill_with_random_links(size_t n);
 
-    void add_links_starting_from(
+    virtual void add_links_starting_from(
             DistanceComputer& ptdis,
             storage_idx_t pt_id,
             storage_idx_t nearest,
@@ -190,7 +190,7 @@ struct HNSW {
 
     /** add point pt_id on all levels <= pt_level and build the link
      * structure for them. */
-    void add_with_locks(
+    virtual void add_with_locks(
             DistanceComputer& ptdis,
             int pt_level,
             int pt_id,
@@ -247,7 +247,7 @@ struct HNSW {
             int level,
             bool keep_max_size_level0 = false);
 
-    void search_neighbors_to_add(
+    virtual void search_neighbors_to_add(
             HNSW& hnsw,
             DistanceComputer& qdis,
             std::priority_queue<NodeDistCloser>& results,
