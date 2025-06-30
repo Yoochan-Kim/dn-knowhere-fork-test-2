@@ -1,0 +1,58 @@
+name: SonarQube Push Analysis
+run-name: "${{github.triggering_actor}} - ${{ github.event_name }} - SonarQube Analysis"
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to analyze"
+        required: true
+        default: "dev"
+
+permissions:
+  checks: write
+  contents: read
+  pull-requests: write
+
+env:
+  USER_EMAIL: devops@dnotitia.com
+  USER_NAME: devops-dn
+
+jobs:
+  SonarQube:
+    name: SonarQube Scan
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, 'Bump version') && contains(github.ref, 'dev'))
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.branch || github.ref }}
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: Analysis SonarQube
+        uses: dnload/devops-actions/.github/actions/sonarqube-analysis@main
+        with:
+          sonar_host_url: ${{ secrets.SONAR_HOST_URL }}
+          sonar_token: ${{ secrets.SONAR_TOKEN }}
+          sonar_project_key: dnknowhere
+          sonar_project_name: dnknowhere
+          analysis_sources: ${{ vars.ANALYSIS_SOURCE_PATH}}
+          workspace_build_path: ${{ vars.WORKSPACE_BUILD_PATH }}
+          is_build_wrapper: true
+          build_command: /usr/bin/python3 ./run_test.py --build --test --vdpu_mockup
+          bw_output_path: ${{ vars.WORKSPACE_BUILD_PATH }}/bw-output
+          sonar_exclusions: ${{ vars.SONARQUBE_EXCLUSION }}
+          sonar_coverage_exclusions: ${{ vars.SONARQUBE_COVERAGE_EXCLUSION }}
