@@ -1,0 +1,114 @@
+name: dev-to-main
+run-name: ${{github.triggering_actor}} - Rebase dev(${{github.event.inputs.target_tag}}) → main
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_tag:
+        description: "Target tag to rebase dev to main"
+        required: true
+      vdpu_driver_tag:
+        description: "vdpu_driver tag"
+        required: true
+      draft_release:
+        type: boolean
+        description: "Should create github draft release?"
+        default: true
+
+permissions: write-all
+
+env:
+  USER_EMAIL: devops@dnotitia.com
+  USER_NAME: devops-dn
+
+jobs:
+  check:
+    name: check
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    timeout-minutes: 5
+    steps:
+      - name: clean
+        run: |
+          sudo rm -rf ${{ github.workspace }}
+          mkdir -p ${{ github.workspace }}
+
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GH_TOKEN }}
+          ref: main
+
+      - name: Check branch & head
+        run: git branch -avv
+
+      - name: Check tag exists on dev
+        run: |
+          TAG_LIST=$(git tag --contains ${{github.event.inputs.target_tag}})
+          echo "Existing tags: ${TAG_LIST}"
+          if echo "${TAG_LIST}" | grep -q ${{github.event.inputs.target_tag}}; then
+            echo "TAG_EXISTS=true" >> $GITHUB_ENV
+          else
+            echo "TAG_EXISTS=false" >> $GITHUB_ENV
+          fi
+
+      - name: Stop
+        if: env.TAG_EXISTS == 'false'
+        uses: actions/github-script@v7
+        with:
+          script: core.setFailed("${{github.event.inputs.target_tag}} does not exist on dev")
+
+  rebase:
+    name: rebase
+    needs: check
+    if: needs.check.result == 'success'
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GH_TOKEN }}
+          ref: main
+
+      - name: Rebase target tag to main
+        run: |
+          if ! git rebase ${{ github.event.inputs.target_tag }}; then
+            git rebase --abort
+            echo "Rebase failed"
+            exit 1
+          fi
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: Push main
+        uses: ad-m/github-push-action@master
+        with:
+          github_token: ${{ secrets.GH_TOKEN }}
+          branch: main
+          force: true
+
+  create_release:
+    name: Create Draft Release
+    needs: rebase
+    if: ${{ github.event.inputs.draft_release == 'true' }} && needs.rebase.result == 'success'
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    steps:
+      - name: Draft Release
+        uses: release-drafter/release-drafter@v6
+        with:
+          name: "Release ${{ github.event.inputs.target_tag }} with VDPU Driver ${{ github.event.inputs.vdpu_driver_tag }}"
+          config-name: release-drafter.yaml
+          disable-autolabeler: true
+          version: ${{ github.event.inputs.target_tag }}
+          publish: true
+          latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
