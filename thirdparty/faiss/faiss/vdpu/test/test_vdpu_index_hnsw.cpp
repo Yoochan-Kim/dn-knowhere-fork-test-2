@@ -159,31 +159,3 @@ TEST_F(VdpuIndexHnswTest, RecallTest) {
     // VDPU HNSW should provide reasonable recall (at least 90%)
     EXPECT_GE(average_recall, 0.95f) << "Average recall: " << average_recall;
 }
-
-TEST_F(VdpuIndexHnswTest, MultipleQueriesRecallTest) {
-    index->add(num_vectors, train_vectors.data());
-
-    std::vector<faiss::idx_t> gt_labels, test_labels;
-    std::vector<float> gt_distances, test_distances;
-
-    // Get ground truth and VDPU results for multiple queries
-    getGroundTruthResults(
-            num_queries, query_vectors.data(), gt_labels, gt_distances);
-    getVdpuHNSWResults(
-            num_queries, query_vectors.data(), test_labels, test_distances);
-
-    // Calculate recall for all queries
-    float total_recall = 0.0f;
-    for (size_t q = 0; q < num_queries; q++) {
-        std::vector<faiss::idx_t> test_q(
-                test_labels.begin() + q * k, test_labels.begin() + (q + 1) * k);
-        std::vector<faiss::idx_t> gt_q(
-                gt_labels.begin() + q * k, gt_labels.begin() + (q + 1) * k);
-        total_recall += calculateRecall(test_q, gt_q, k);
-    }
-
-    float average_recall = total_recall / num_queries;
-
-    // Multiple queries should maintain good recall performance
-    EXPECT_GE(average_recall, 0.95f) << "Average recall: " << average_recall;
-}

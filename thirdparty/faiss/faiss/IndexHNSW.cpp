@@ -231,10 +231,10 @@ void IndexHNSW::hnsw_add_vertices(
  **************************************************************/
 
 IndexHNSW::IndexHNSW(int d, int M, MetricType metric)
-        : Index(d, metric), hnsw(M) {}
+        : Index(d, metric), hnsw(*hnsw_ptr), hnsw_ptr(new HNSW(M)) {}
 
 IndexHNSW::IndexHNSW(Index* storage, int M)
-        : Index(storage->d, storage->metric_type), hnsw(M), storage(storage) {}
+        : Index(storage->d, storage->metric_type), hnsw(*hnsw_ptr), hnsw_ptr(new HNSW(M)), storage(storage) {}
 
 IndexHNSW::~IndexHNSW() {
     if (own_fields) {

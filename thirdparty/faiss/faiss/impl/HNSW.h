@@ -239,7 +239,7 @@ struct HNSW {
             int max_size,
             bool keep_max_size_level0 = false);
 
-    void add_link(
+    virtual void add_link(
             HNSW& hnsw,
             DistanceComputer& qdis,
             storage_idx_t src,

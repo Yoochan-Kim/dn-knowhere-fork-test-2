@@ -28,7 +28,8 @@ struct IndexHNSW : Index {
     typedef HNSW::storage_idx_t storage_idx_t;
 
     // the link structure
-    HNSW hnsw;
+    HNSW& hnsw;
+    HNSW* hnsw_ptr; // NOTE: Added to address reassignment of reference variables
 
     // the sequential storage
     bool own_fields = false;

@@ -60,6 +60,9 @@ struct VdpuDistanceComputer : DistanceComputer {
             const std::vector<size_t>& indices);
     std::vector<std::pair<size_t, float>> calculate_distance(
             const std::vector<size_t>& indices);
+    std::vector<std::pair<size_t, float>> calculate_distance(
+            const size_t query_idx,
+            const std::vector<size_t>& indices);
 };
 
 /**
@@ -69,6 +72,8 @@ struct VdpuDistanceComputer : DistanceComputer {
  * Manages vector data storage and VDPU operations directly.
  */
 class VdpuHNSW : public HNSW {
+    using storage_idx_t = int32_t;
+
    private:
     ::vdpu::IVDPU* vdpu_{nullptr}; /// VDPU interface (non-owning pointer)
     const VdpuConfig* vdpu_config_{nullptr}; /// Reference to configuration
@@ -105,7 +110,55 @@ class VdpuHNSW : public HNSW {
             int pt_id,
             std::vector<omp_lock_t>& locks,
             VisitedTable& vt,
-            bool keep_max_size_level0);
+            bool keep_max_size_level0 = false) override;
+
+    HNSWStats greedy_update_nearest(
+            const HNSW& hnsw,
+            DistanceComputer& qdis,
+            int level,
+            storage_idx_t& nearest,
+            float& d_nearest); // NOTE: static function cannot be overridden
+
+    void search_neighbors_to_add(
+            HNSW& hnsw,
+            DistanceComputer& qdis,
+            std::priority_queue<NodeDistCloser>& results,
+            int entry_point,
+            float d_entry_point,
+            int level,
+            VisitedTable& vt) override;
+
+    void add_links_starting_from(
+            DistanceComputer& ptdis,
+            storage_idx_t pt_id,
+            storage_idx_t nearest,
+            float d_nearest,
+            int level,
+            omp_lock_t* locks,
+            VisitedTable& vt,
+            bool keep_max_size_level0 = false) override;
+
+    void shrink_neighbor_list_closer(
+            DistanceComputer& qdis,
+            std::priority_queue<NodeDistCloser>& resultSet1,
+            int max_size,
+            bool keep_max_size_level0 = false); // NOTE: static function cannot be overridden
+
+    void shrink_neighbor_list(
+            DistanceComputer& qdis,
+            std::priority_queue<NodeDistFarther>& input,
+            std::vector<NodeDistFarther>& output,
+            int max_size,
+            bool keep_max_size_level0 = false); // NOTE: static function cannot be overridden
+
+    void add_link(
+            HNSW& hnsw,
+            DistanceComputer& qdis,
+            storage_idx_t src,
+            storage_idx_t dest,
+            int level,
+            bool keep_max_size_level0 = false) override;
+
    private:
     void init_vdpu_engine();
 };
