@@ -10,6 +10,7 @@
 #include <faiss/MetricType.h>
 #include <faiss/impl/DistanceComputer.h>
 #include <faiss/impl/HNSW.h>
+#include <faiss/impl/ResultHandler.h>
 #include <faiss/vdpu/VdpuConfig.h>
 #include <vdpu_interface.h>
 
@@ -142,14 +143,16 @@ class VdpuHNSW : public HNSW {
             DistanceComputer& qdis,
             std::priority_queue<NodeDistCloser>& resultSet1,
             int max_size,
-            bool keep_max_size_level0 = false); // NOTE: static function cannot be overridden
+            bool keep_max_size_level0 =
+                    false); // NOTE: static function cannot be overridden
 
     void shrink_neighbor_list(
             DistanceComputer& qdis,
             std::priority_queue<NodeDistFarther>& input,
             std::vector<NodeDistFarther>& output,
             int max_size,
-            bool keep_max_size_level0 = false); // NOTE: static function cannot be overridden
+            bool keep_max_size_level0 =
+                    false); // NOTE: static function cannot be overridden
 
     void add_link(
             HNSW& hnsw,
@@ -158,6 +161,33 @@ class VdpuHNSW : public HNSW {
             storage_idx_t dest,
             int level,
             bool keep_max_size_level0 = false) override;
+
+    // SEARCH
+    HNSWStats search(
+            DistanceComputer& qdis,
+            ResultHandler<C>& res,
+            VisitedTable& vt,
+            const SearchParametersHNSW* params);
+
+    std::priority_queue<Node> search_from_candidate_unbounded(
+            const HNSW& hnsw,
+            const Node& node,
+            DistanceComputer& qdis,
+            int ef,
+            VisitedTable* vt,
+            HNSWStats& stats);
+
+    int search_from_candidates(
+            const HNSW& hnsw,
+            DistanceComputer& qdis,
+            ResultHandler<C>& res,
+            MinimaxHeap& candidates,
+            VisitedTable& vt,
+            HNSWStats& stats,
+            int level,
+            int nres_in = 0,
+            const SearchParametersHNSW* params = nullptr);
+            
 
    private:
     void init_vdpu_engine();

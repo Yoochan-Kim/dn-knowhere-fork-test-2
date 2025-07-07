@@ -43,6 +43,21 @@ class VdpuIndexHNSW : public IndexHNSW {
             const float* x,
             bool verbose,
             bool preset_levels) override;
+    // SEARCH
+    void search(
+            idx_t n,
+            const float* x,
+            idx_t k,
+            float* distances,
+            idx_t* labels,
+            const SearchParameters* params_in);
 
+    template <class BlockResultHandler>
+    void hnsw_search(
+            const IndexHNSW* index,
+            idx_t n,
+            const float* x,
+            BlockResultHandler& bres,
+            const SearchParameters* params_in);
 };
 } // namespace faiss

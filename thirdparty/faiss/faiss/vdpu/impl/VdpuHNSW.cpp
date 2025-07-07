@@ -4,18 +4,20 @@
  */
 
 #include <faiss/FaissHook.h>
+#include <faiss/impl/FaissAssert.h>
+#include <faiss/impl/ResultHandler.h>
 #include <faiss/utils/distances.h>
 #include <faiss/vdpu/impl/VdpuHNSW.h>
-#include <faiss/impl/FaissAssert.h>
+
 #include <faiss/impl/HNSW.h>
 #include <vdpu_interface.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <vector>
-#include <cstdint>
 
 #include "faiss/vdpu/impl/VdpuHNSW.h"
 
@@ -119,7 +121,8 @@ std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
         const std::vector<size_t>& indices) {
     std::vector<std::pair<size_t, float>> results;
     if (indices.empty()) {
-        std::cout << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
+        std::cout
+                << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
     }
     try {
         results = vdpu->calculate_distance(query_vec, indices);
@@ -213,8 +216,6 @@ std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
     return calculate_distance(query_vec, indices);
 }
 
-
-
 bool VdpuHNSW::is_vdpu_available() const {
     return vdpu_ != nullptr;
 }
@@ -247,6 +248,7 @@ void VdpuHNSW::add_vectors_to_vdpu_mem(
     }
 }
 
+//NOTE: This is the same as the original implementation
 void VdpuHNSW::add_with_locks(
         DistanceComputer& ptdis,
         int pt_level,
@@ -309,8 +311,8 @@ HNSWStats VdpuHNSW::greedy_update_nearest(
         float& d_nearest) {
     HNSWStats stats;
 
-
-    auto& vdpu_distance_computer = reinterpret_cast<VdpuDistanceComputer&>(qdis);
+    auto& vdpu_distance_computer =
+            reinterpret_cast<VdpuDistanceComputer&>(qdis);
 
     while (true) {
         storage_idx_t prev_nearest = nearest;
@@ -320,7 +322,7 @@ HNSWStats VdpuHNSW::greedy_update_nearest(
         hnsw.neighbor_range(nearest, level, &begin, &end);
 
         // vector of indices for VDPU distance calculation
-        std::vector<size_t> indices; 
+        std::vector<size_t> indices;
         for (size_t i = begin; i < end; ++i) {
             storage_idx_t v = hnsw.neighbors[i];
             if (v < 0)
@@ -333,7 +335,7 @@ HNSWStats VdpuHNSW::greedy_update_nearest(
         }
 
         auto results = vdpu_distance_computer.calculate_distance(indices);
-        
+
         auto closet_index = results[0].first;
         auto closet_distance = results[0].second;
         if (closet_distance < d_nearest) {
@@ -360,7 +362,8 @@ void VdpuHNSW::search_neighbors_to_add(
         float d_entry_point,
         int level,
         VisitedTable& vt) {
-    auto& vdpu_distance_computer = reinterpret_cast<VdpuDistanceComputer&>(qdis);
+    auto& vdpu_distance_computer =
+            reinterpret_cast<VdpuDistanceComputer&>(qdis);
 
     std::vector<size_t> candidates;
     candidates.push_back(entry_point);
@@ -387,17 +390,21 @@ void VdpuHNSW::search_neighbors_to_add(
                 vt.set(nodeId);
             }
         }
-        candidates.clear(); // VDPU will search all candidates's neighbors at once
+        candidates
+                .clear(); // VDPU will search all candidates's neighbors at once
 
-        if (indices.empty()) { // for safety, prevent wrong VDPU calculation request
+        if (indices.empty()) { // for safety, prevent wrong VDPU calculation
+                               // request
             break;
         }
 
         auto vdpu_results = vdpu_distance_computer.calculate_distance(indices);
 
-        for (auto vdpu_result : vdpu_results) { // for all candidates's neighbors
+        for (auto vdpu_result :
+             vdpu_results) { // for all candidates's neighbors
             // for huristic search, do not uppdate closest_distance in this loop
-            if (results.size() < hnsw.efConstruction || closest_distance > vdpu_result.second) { 
+            if (results.size() < hnsw.efConstruction ||
+                closest_distance > vdpu_result.second) {
                 results.emplace(vdpu_result.second, vdpu_result.first);
                 candidates.push_back(vdpu_result.first);
                 if (results.size() > hnsw.efConstruction) {
@@ -405,11 +412,13 @@ void VdpuHNSW::search_neighbors_to_add(
                 }
             }
         }
-        closest_distance = results.top().d; // update closest_distance after all neighbors are searched
+        closest_distance = results.top().d; // update closest_distance after all
+                                            // neighbors are searched
     }
     vt.advance();
 }
 
+//NOTE: This is the same as the original implementation
 /// Finds neighbors and builds links with them, starting from an entry
 /// point. The own neighbor list is assumed to be locked.
 void VdpuHNSW::add_links_starting_from(
@@ -449,6 +458,7 @@ void VdpuHNSW::add_links_starting_from(
     omp_set_lock(&locks[pt_id]);
 }
 
+//NOTE: This is the same as the original implementation
 /// remove neighbors from the list to make it smaller than max_size
 void VdpuHNSW::shrink_neighbor_list_closer(
         DistanceComputer& qdis,
@@ -489,7 +499,8 @@ void VdpuHNSW::shrink_neighbor_list(
     // This is essential in making sure
     // `faiss::gpu::GpuIndexCagra::copyFrom(IndexHNSWCagra*)` is functional
     std::vector<NodeDistFarther> outsiders;
-    auto& vdpu_distance_computer = reinterpret_cast<VdpuDistanceComputer&>(qdis);
+    auto& vdpu_distance_computer =
+            reinterpret_cast<VdpuDistanceComputer&>(qdis);
 
     while (input.size() > 0) {
         NodeDistFarther v1 = input.top();
@@ -505,7 +516,8 @@ void VdpuHNSW::shrink_neighbor_list(
         if (indices.empty()) {
             continue;
         }
-        auto results = vdpu_distance_computer.calculate_distance(v1.id, indices);
+        auto results =
+                vdpu_distance_computer.calculate_distance(v1.id, indices);
 
         if (results[0].second < dist_v1_q) {
             good = false;
@@ -536,7 +548,8 @@ void VdpuHNSW::add_link(
         storage_idx_t dest,
         int level,
         bool keep_max_size_level0) {
-    auto& vdpu_distance_computer = reinterpret_cast<VdpuDistanceComputer&>(qdis);
+    auto& vdpu_distance_computer =
+            reinterpret_cast<VdpuDistanceComputer&>(qdis);
 
     size_t begin = 0;
     size_t end = 0;
@@ -552,7 +565,6 @@ void VdpuHNSW::add_link(
         hnsw.neighbors[i] = dest;
         return;
     }
-
 
     // otherwise we let them fight out which to keep
 
@@ -573,7 +585,8 @@ void VdpuHNSW::add_link(
         resultSet.emplace(result.second, result.first);
     }
 
-    shrink_neighbor_list_closer(qdis, resultSet, end - begin, keep_max_size_level0);
+    shrink_neighbor_list_closer(
+            qdis, resultSet, end - begin, keep_max_size_level0);
 
     // ...and back
     size_t i = begin;
@@ -588,6 +601,423 @@ void VdpuHNSW::add_link(
 }
 
 
+//NOTE: This is the same as the original implementation
+HNSWStats VdpuHNSW::search(
+        DistanceComputer& qdis,
+        ResultHandler<C>& res,
+        VisitedTable& vt,
+        const SearchParametersHNSW* params) {
+    HNSWStats stats;
+    if (entry_point == -1) {
+        return stats;
+    }
+    int k = extract_k_from_ResultHandler(res);
+
+    if (upper_beam == 1) {
+        //  greedy search on upper levels
+        storage_idx_t nearest = entry_point;
+        float d_nearest = qdis(nearest);
+
+        for (int level = max_level; level >= 1; level--) {
+            HNSWStats local_stats = greedy_update_nearest(
+                    *this, qdis, level, nearest, d_nearest);
+            stats.combine(local_stats);
+        }
+
+        int ef = std::max(params ? params->efSearch : efSearch, k);
+        if (search_bounded_queue) { // this is the most common branch
+            MinimaxHeap candidates(ef);
+
+            candidates.push(nearest, d_nearest);
+
+            search_from_candidates(
+                    *this, qdis, res, candidates, vt, stats, 0, 0, params);
+        } else {
+            std::priority_queue<Node> top_candidates =
+                    search_from_candidate_unbounded(
+                            *this,
+                            Node(d_nearest, nearest),
+                            qdis,
+                            ef,
+                            &vt,
+                            stats);
+
+            while (top_candidates.size() > k) {
+                top_candidates.pop();
+            }
+
+            while (!top_candidates.empty()) {
+                float d;
+                storage_idx_t label;
+                std::tie(d, label) = top_candidates.top();
+                res.add_result(d, label);
+                top_candidates.pop();
+            }
+        }
+
+        vt.advance();
+
+    } else {
+        int candidates_size = upper_beam;
+        MinimaxHeap candidates(candidates_size);
+
+        std::vector<idx_t> I_to_next(candidates_size);
+        std::vector<float> D_to_next(candidates_size);
+
+        HeapBlockResultHandler<C> block_resh(
+                1, D_to_next.data(), I_to_next.data(), candidates_size);
+        HeapBlockResultHandler<C>::SingleResultHandler resh(block_resh);
+
+        int nres = 1;
+        I_to_next[0] = entry_point;
+        D_to_next[0] = qdis(entry_point);
+
+        for (int level = max_level; level >= 0; level--) {
+            // copy I, D -> candidates
+
+            candidates.clear();
+
+            for (int i = 0; i < nres; i++) {
+                candidates.push(I_to_next[i], D_to_next[i]);
+            }
+
+            if (level == 0) {
+                nres = search_from_candidates(
+                        *this, qdis, res, candidates, vt, stats, 0);
+                nres = std::min(nres, candidates_size);
+            } else {
+                const auto nres_prev = nres;
+
+                resh.begin(0);
+                nres = search_from_candidates(
+                        *this, qdis, resh, candidates, vt, stats, level);
+                nres = std::min(nres, candidates_size);
+                resh.end();
+
+                // if the search on a particular level produces no improvements,
+                //   then we need to repopulate candidates.
+                // search_from_candidates() will always damage candidates
+                //   by doing 1 pop_min().
+                if (nres == 0) {
+                    nres = nres_prev;
+                }
+            }
+            vt.advance();
+        }
+    }
+
+    return stats;
+}
+
+std::priority_queue<HNSW::Node> VdpuHNSW::search_from_candidate_unbounded(
+        const HNSW& hnsw,
+        const Node& node,
+        DistanceComputer& qdis,
+        int ef,
+        VisitedTable* vt,
+        HNSWStats& stats) {
+    auto& vdpu_distance_computer =
+            reinterpret_cast<VdpuDistanceComputer&>(qdis);
+
+    int ndis = 0;
+    std::priority_queue<Node> top_candidates;
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> candidates;
+
+    top_candidates.push(node);
+    candidates.push(node);
+
+    vt->set(node.second);
+
+    
+    VisitedTable vt_calculated(
+        vt->visited.size()); 
+
+
+    while (!candidates.empty()) {
+        float d0;
+        storage_idx_t v0;
+        std::tie(d0, v0) = candidates.top();
+
+        if (d0 > top_candidates.top().first) {
+            break;
+        }
+
+        candidates.pop();
+
+        size_t begin = 0;
+        size_t end = 0;
+        hnsw.neighbor_range(v0, 0, &begin, &end);
+
+        std::vector<size_t> indices;
+        for (size_t i = begin; i < end; ++i) {
+            storage_idx_t neigh = hnsw.neighbors[i];
+            if (neigh < 0)
+                break;
+            if (vt_calculated.get(neigh)) {
+                continue;
+            }
+            indices.push_back(neigh);
+            vt_calculated.set(neigh);
+        }
+
+
+        constexpr bool is_beam_search_parallel = true; // TODO: make as optional
+        constexpr bool is_beam_search_dynamic = true; // TODO: make as optional
+        constexpr size_t beam_search_dynamic_minimum_size = 200; // TODO: make as optional
+
+        if constexpr (is_beam_search_parallel) {
+            while (candidates.size() > 0) {
+                auto candidate_id = candidates.top().second;
+                candidates.pop();
+                if (vt->get(candidate_id)) {
+                    continue;
+                }
+                vt->set(candidate_id);
+
+                size_t neighbot_start = 0;
+                size_t neighbot_end = 0;
+                hnsw.neighbor_range(candidate_id, 0, &neighbot_start, &neighbot_end);
+                for (size_t i = neighbot_start; i < neighbot_end; ++i) {
+                    int neigbor_index = hnsw.neighbors[i];
+                    if (neigbor_index < 0)
+                        break;
+                    if (vt_calculated.get(neigbor_index)) {
+                        continue;
+                    }
+                    vt_calculated.set(neigbor_index);
+                    indices.push_back(neigbor_index);
+                }
+            }
+        }
+
+        if constexpr (is_beam_search_dynamic) {
+            if (indices.empty()) {
+                continue;
+            }
+
+            size_t dynamic_index = 0;
+            while (indices.size() < beam_search_dynamic_minimum_size && dynamic_index < indices.size()) {
+                if (vt->get(indices[dynamic_index])) {
+                    ++dynamic_index;
+                    continue;
+                }
+                vt->set(indices[dynamic_index]);
+
+                size_t begin = 0;
+                size_t end = 0;
+                hnsw.neighbor_range(indices[dynamic_index], 0, &begin, &end);
+                for (size_t i = begin; i < end; ++i) {
+                    int neigbor_index = hnsw.neighbors[i];
+                    if (neigbor_index < 0)
+                        break;
+                    if (vt_calculated.get(neigbor_index)) {
+                        continue;
+                    }
+                    vt_calculated.set(neigbor_index);
+                    indices.push_back(neigbor_index);
+                }
+                ++dynamic_index;
+            }   
+        }
+
+        if (indices.empty()) {
+            continue;
+        }
+
+        auto results = vdpu_distance_computer.calculate_distance(indices);
+
+        int top_distance = top_candidates.top().first; // for huristic search
+        for (auto result : results) {
+            if (top_distance > result.second ||
+                top_candidates.size() < ef) { // for huristic search
+                candidates.emplace(result.second, result.first);
+                top_candidates.emplace(result.second, result.first);
+
+                if (top_candidates.size() > ef) {
+                    top_candidates.pop();
+                }
+            }
+        }
+
+        ndis += indices.size();
+        stats.nhops += 1;
+    }
+
+    ++stats.n1;
+    if (candidates.size() == 0) {
+        ++stats.n2;
+    }
+    stats.ndis += ndis;
+
+    return top_candidates;
+}
+
+int VdpuHNSW::search_from_candidates(
+        const HNSW& hnsw,
+        DistanceComputer& qdis,
+        ResultHandler<C>& res,
+        MinimaxHeap& candidates,
+        VisitedTable& vt,
+        HNSWStats& stats,
+        int level,
+        int nres_in,
+        const SearchParametersHNSW* params) {
+    auto& vdpu_distance_computer =
+            reinterpret_cast<VdpuDistanceComputer&>(qdis);
+
+    int nres = nres_in;
+    int ndis = 0;
+
+    // can be overridden by search params
+    bool do_dis_check = params ? params->check_relative_distance
+                               : hnsw.check_relative_distance;
+    int efSearch = params ? params->efSearch : hnsw.efSearch;
+    const IDSelector* sel = params ? params->sel : nullptr;
+
+    C::T threshold = res.threshold;
+    for (int i = 0; i < candidates.size(); i++) {
+        idx_t v1 = candidates.ids[i];
+        float d = candidates.dis[i];
+        FAISS_ASSERT(v1 >= 0);
+        if (!sel || sel->is_member(v1)) {
+            if (d < threshold) {
+                if (res.add_result(d, v1)) {
+                    threshold = res.threshold;
+                }
+            }
+        }
+        vt.set(v1);
+    }
+
+    int nstep = 0;
+
+    VisitedTable vt_calculated(
+            vt.visited.size()); // For Beam Search, check already calculated
+                                // neighbors not same with vt
+
+    while (candidates.size() > 0) {
+        float d0 = 0;
+        int current_node_id = candidates.pop_min(&d0);
+        std::vector<size_t> indices; // indices of neighbors to be processed
+        vt.set(current_node_id);
+
+        size_t neighbot_start = 0;
+        size_t neighbot_end = 0;
+        hnsw.neighbor_range(
+                current_node_id, level, &neighbot_start, &neighbot_end);
+        for (size_t i = neighbot_start; i < neighbot_end;
+             ++i) { // default: Beam Search
+            int neigbor_index = hnsw.neighbors[i];
+            if (neigbor_index < 0)
+                break;
+            if (vt_calculated.get(neigbor_index)) {
+                continue;
+            }
+            vt_calculated.set(neigbor_index);
+            indices.push_back(neigbor_index);
+        }
+
+        constexpr bool is_beam_search_parallel = true; // TODO: make as optional
+        constexpr bool is_beam_search_dynamic = true; // TODO: make as optional
+        constexpr size_t beam_search_dynamic_minimum_size = 200; // TODO: make as optional
+
+        if constexpr (is_beam_search_parallel) {
+            while (candidates.size() > 0) {
+                auto candidate_id = candidates.pop_min();
+                if (vt.get(candidate_id)) {
+                    continue;
+                }
+                vt.set(candidate_id);
+
+                if (!vt_calculated.get(candidate_id)) {
+                    indices.push_back(candidate_id);
+                    vt_calculated.set(candidate_id);
+                }
+
+                size_t begin = 0;
+                size_t end = 0;
+                hnsw.neighbor_range(candidate_id, level, &begin, &end);
+                for (size_t i = begin; i < end; ++i) { // default: Beam Search
+                    int neigbor_index = hnsw.neighbors[i];
+                    if (neigbor_index < 0)
+                        break;
+                    if (vt_calculated.get(neigbor_index)) {
+                        continue;
+                    }
+                    vt_calculated.set(neigbor_index);
+                    indices.push_back(neigbor_index);
+                }
+            }
+        }
+
+        if constexpr (is_beam_search_dynamic) {
+            if (indices.empty()) {
+                continue;
+            }
+            size_t dynamic_index = 0;
+            while (indices.size() < beam_search_dynamic_minimum_size &&
+                   dynamic_index < indices.size()) {
+                if (vt.get(indices[dynamic_index])) {
+                    ++dynamic_index;
+                    continue;
+                }
+                vt.set(indices[dynamic_index]);
+
+                size_t begin = 0;
+                size_t end = 0;
+                hnsw.neighbor_range(
+                        indices[dynamic_index], level, &begin, &end);
+                for (size_t i = begin; i < end; ++i) { // default: Beam Search
+                    int neigbor_index = hnsw.neighbors[i];
+                    if (neigbor_index < 0)
+                        break;
+                    if (vt_calculated.get(neigbor_index)) {
+                        continue;
+                    }
+                    vt_calculated.set(neigbor_index);
+                    indices.push_back(neigbor_index);
+                }
+                ++dynamic_index;
+            }
+        }
+
+        if (indices.empty()) {
+            continue;
+        }
+
+        auto results = vdpu_distance_computer.calculate_distance(indices);
+        threshold = res.threshold;
+
+        for (auto result : results) {
+            if (!sel || sel->is_member(result.first)) {
+                if (result.second < threshold) {
+                    if (res.add_result(result.second, result.first)) {
+                        threshold = res.threshold;
+                    }
+                }
+            }
+            candidates.push(result.first, result.second);
+        }
+
+        ++nstep;
+        ndis += results.size();
+
+        if (!do_dis_check && nstep > efSearch) {
+            break;
+        }
+    }
+
+    if (level == 0) {
+        stats.n1++;
+        if (candidates.size() == 0) {
+            stats.n2++;
+        }
+        stats.ndis += ndis;
+        stats.nhops += nstep;
+    }
+
+    return nres;
+}
 
 } // namespace vdpu
 } // namespace faiss

@@ -24,7 +24,7 @@ VdpuIndexHNSW::VdpuIndexHNSW(
     // new IndexFlat() is a composite pattern of faiss
     own_fields = true;
     hnsw_ptr = &vdpu_hnsw;
-    }
+}
 
 VdpuIndexHNSW::VdpuIndexHNSW(
         Index* storage,
@@ -33,7 +33,7 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         : IndexHNSW(storage, M),
           vdpu_hnsw(M, storage->d, storage->metric_type, &config) {
     hnsw_ptr = &vdpu_hnsw;
-    }
+}
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
     if (own_fields && storage) {
@@ -60,6 +60,7 @@ void VdpuIndexHNSW::add(idx_t n, const float* x) {
     hnsw_add_vertices(*this, n0, n, x, true, hnsw.levels.size() == ntotal);
 }
 
+//NOTE: This is the same as the original implementation
 void VdpuIndexHNSW::hnsw_add_vertices(
         IndexHNSW& index_hnsw,
         size_t n0,
@@ -72,7 +73,9 @@ void VdpuIndexHNSW::hnsw_add_vertices(
     size_t ntotal = n0 + n;
     double t0 = getmillisecs();
     if (verbose) {
-        std::cout << "hnsw_add_vertices: adding " << n << " elements on top of " << n0 << " (preset_levels=" << preset_levels << ")" << std::endl;
+        std::cout << "hnsw_add_vertices: adding " << n << " elements on top of "
+                  << n0 << " (preset_levels=" << preset_levels << ")"
+                  << std::endl;
     }
 
     if (n == 0) {
@@ -132,7 +135,8 @@ void VdpuIndexHNSW::hnsw_add_vertices(
             int i0 = i1 - hist[pt_level];
 
             if (verbose) {
-                std::cout << "Adding " << i1 - i0 << " elements at level " << pt_level << std::endl;
+                std::cout << "Adding " << i1 - i0 << " elements at level "
+                          << pt_level << std::endl;
             }
 
             // random permutation to get rid of dataset order bias
@@ -145,7 +149,8 @@ void VdpuIndexHNSW::hnsw_add_vertices(
             {
                 VisitedTable vt(ntotal);
 
-                std::unique_ptr<DistanceComputer> dis(this->get_distance_computer());
+                std::unique_ptr<DistanceComputer> dis(
+                        this->get_distance_computer());
                 int prev_display =
                         verbose && omp_get_thread_num() == 0 ? 0 : -1;
                 size_t counter = 0;
@@ -173,7 +178,8 @@ void VdpuIndexHNSW::hnsw_add_vertices(
 
                     if (prev_display >= 0 && i - i0 > prev_display + 10000) {
                         prev_display = i - i0;
-                        std::cout << "  " << i - i0 << " / " << i1 - i0 << "\r" << std::flush;
+                        std::cout << "  " << i - i0 << " / " << i1 - i0 << "\r"
+                                  << std::flush;
                     }
                     if (counter % check_period == 0) {
                         if (InterruptCallback::is_interrupted()) {
@@ -201,6 +207,87 @@ void VdpuIndexHNSW::hnsw_add_vertices(
     for (int i = 0; i < ntotal; ++i) {
         omp_destroy_lock(&locks[i]);
     }
+}
+
+//NOTE: This is the same as the original implementation
+void VdpuIndexHNSW::search(
+        idx_t n,
+        const float* x,
+        idx_t k,
+        float* distances,
+        idx_t* labels,
+        const SearchParameters* params_in) {
+    std::cout << "VdpuIndexHNSW::search" << std::endl;
+    FAISS_THROW_IF_NOT(k > 0);
+
+    using RH = HeapBlockResultHandler<HNSW::C>;
+    RH bres(n, distances, labels, k);
+
+    hnsw_search(this, n, x, bres, params_in);
+
+    if (is_similarity_metric(this->metric_type)) {
+        // we need to revert the negated distances
+        for (size_t i = 0; i < k * n; ++i) {
+            distances[i] = -distances[i];
+        }
+    }
+}
+
+//NOTE: This is the same as the original implementation
+template <class BlockResultHandler>
+void VdpuIndexHNSW::hnsw_search(
+        const IndexHNSW* index,
+        idx_t n,
+        const float* x,
+        BlockResultHandler& bres,
+        const SearchParameters* params_in) {
+    std::cout << "VdpuIndexHNSW::hnsw_search" << std::endl;
+    FAISS_THROW_IF_NOT_MSG(
+            index->storage,
+            "No storage index, please use IndexHNSWFlat (or variants) "
+            "instead of IndexHNSW directly");
+    const SearchParametersHNSW* params = nullptr;
+
+    int efSearch = hnsw.efSearch;
+    if (params_in) {
+        params = dynamic_cast<const SearchParametersHNSW*>(params_in);
+        FAISS_THROW_IF_NOT_MSG(params, "params type invalid");
+        efSearch = params->efSearch;
+    }
+    size_t n1 = 0, n2 = 0, ndis = 0, nhops = 0;
+
+    idx_t check_period = InterruptCallback::get_period_hint(
+            hnsw.max_level * index->d * efSearch);
+
+    for (idx_t i0 = 0; i0 < n; i0 += check_period) {
+        idx_t i1 = std::min(i0 + check_period, n);
+
+#pragma omp parallel if (i1 - i0 > 1)
+        {
+            VisitedTable vt(index->ntotal);
+            typename BlockResultHandler::SingleResultHandler res(bres);
+
+            std::unique_ptr<DistanceComputer> dis(
+                this->get_distance_computer());
+
+
+#pragma omp for reduction(+ : n1, n2, ndis, nhops) schedule(guided)
+            for (idx_t i = i0; i < i1; ++i) {
+                res.begin(i);
+                dis->set_query(x + i * index->d);
+
+                auto stats = vdpu_hnsw.search(*dis, res, vt, params);
+                n1 += stats.n1;
+                n2 += stats.n2;
+                ndis += stats.ndis;
+                nhops += stats.nhops;
+                res.end();
+            }
+        }
+        InterruptCallback::check();
+    }
+
+    hnsw_stats.combine({n1, n2, ndis, nhops});
 }
 
 } // namespace faiss
