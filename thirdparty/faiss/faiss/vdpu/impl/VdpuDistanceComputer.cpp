@@ -1,0 +1,156 @@
+/**
+ * @file VdpuDistanceComputer.cpp
+ * @brief Implementation of VDPU-accelerated DistanceComputer
+ */
+
+#include <faiss/FaissHook.h>
+#include <faiss/impl/FaissAssert.h>
+#include <faiss/impl/ResultHandler.h>
+#include <faiss/utils/distances.h>
+#include <faiss/vdpu/impl/VdpuDistanceComputer.h>
+
+#include <vdpu_interface.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <vector>
+
+namespace faiss {
+namespace vdpu {
+
+// VdpuDistanceComputer implementation
+VdpuDistanceComputer::VdpuDistanceComputer(
+        const IndexHNSW* index,
+        ::vdpu::IVDPU* vdpu)
+        : index(index), vdpu(vdpu), query(nullptr) {
+    query_buffer_.resize(index->d);
+    vector_buffer_.resize(index->d);
+}
+
+void VdpuDistanceComputer::set_query(const float* x) {
+    query = x;
+}
+
+template <typename FallbackFunc>
+float VdpuDistanceComputer::calculate_vdpu_distance(
+        const std::vector<float>& query_vec,
+        const std::vector<size_t>& indices,
+        FallbackFunc fallback_func) {
+    try {
+        auto results = vdpu->calculate_distance(query_vec, indices);
+        if (!results.empty()) {
+            return results[0].second; // second is float distance
+        } else {
+            std::cout
+                    << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
+                    << "falling back to CPU calculation" << std::endl;
+            return fallback_func();
+        }
+    } catch (const std::exception& e) {
+        std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
+                  << e.what() << ", falling back to CPU calculation"
+                  << std::endl;
+        return fallback_func();
+    }
+}
+
+float VdpuDistanceComputer::operator()(idx_t i) {
+    if (!vdpu || !index || i < 0 || !query) {
+        return std::numeric_limits<float>::infinity();
+    }
+
+    query_buffer_.assign(query, query + index->d);
+
+    return calculate_vdpu_distance(
+            query_buffer_,
+            std::vector<size_t>{static_cast<size_t>(i)},
+            [this, i]() { return operator_fallback(i); });
+}
+
+float VdpuDistanceComputer::operator_fallback(idx_t i) {
+    std::vector<float> vector_i(index->d);
+    index->storage->reconstruct(i, vector_i.data());
+    return fvec_L2sqr(query, vector_i.data(), index->d);
+}
+
+float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
+    if (!vdpu || !index || i < 0 || j < 0) {
+        return std::numeric_limits<float>::infinity();
+    }
+
+    vector_buffer_.resize(index->d);
+    index->storage->reconstruct(i, vector_buffer_.data());
+
+    return calculate_vdpu_distance(
+            vector_buffer_,
+            std::vector<size_t>{static_cast<size_t>(j)},
+            [this, i, j]() { return symmetric_dis_fallback(i, j); });
+}
+
+float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) {
+    std::vector<float> vector_i(index->d);
+    index->storage->reconstruct(i, vector_i.data());
+    std::vector<float> vector_j(index->d);
+    index->storage->reconstruct(j, vector_j.data());
+    return fvec_L2sqr(vector_i.data(), vector_j.data(), index->d);
+}
+
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::
+        calculate_distance_fallback(
+                const std::vector<float>& query_vec,
+                const std::vector<size_t>& indices) {
+    std::vector<std::pair<size_t, float>> results;
+    for (size_t i = 0; i < indices.size(); ++i) {
+        std::vector<float> vector_i(index->d);
+        index->storage->reconstruct(indices[i], vector_i.data());
+        results.push_back(std::make_pair(
+                indices[i],
+                fvec_L2sqr(query_vec.data(), vector_i.data(), index->d)));
+    }
+    return results;
+}
+
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
+        const std::vector<float>& query_vec,
+        const std::vector<size_t>& indices) {
+    std::vector<std::pair<size_t, float>> results;
+    if (indices.empty()) {
+        std::cout
+                << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
+    }
+    try {
+        results = vdpu->calculate_distance(query_vec, indices);
+        if (!results.empty()) {
+            return results;
+        } else {
+            std::cout
+                    << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
+                    << "falling back to CPU calculation" << std::endl;
+            return calculate_distance_fallback(query_vec, indices);
+        }
+    } catch (const std::exception& e) {
+        std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
+                  << e.what() << ", falling back to CPU calculation"
+                  << std::endl;
+        return calculate_distance_fallback(query_vec, indices);
+    }
+}
+
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
+        const std::vector<size_t>& indices) {
+    return calculate_distance(query_buffer_, indices);
+}
+
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
+        const size_t query_idx,
+        const std::vector<size_t>& indices) {
+    std::vector<float> query_vec(index->d);
+    index->storage->reconstruct(query_idx, query_vec.data());
+    return calculate_distance(query_vec, indices);
+}
+
+} // namespace vdpu
+} // namespace faiss

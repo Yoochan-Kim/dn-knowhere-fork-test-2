@@ -2,7 +2,7 @@ find_package(GTest REQUIRED)
 find_package(glog REQUIRED)
 
 set(VDPU_UNIT_TESTS
-    test_vdpu_hnsw
+    test_vdpu_dis_com
     test_vdpu_index_hnsw
 )
 
