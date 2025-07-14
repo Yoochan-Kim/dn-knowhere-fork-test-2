@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <rt_utils/utils.h>
 #include <algorithm>
+#include <iostream>
 #include <memory>
 #include <random>
 #include <set>
@@ -23,16 +24,26 @@ class VdpuIndexHnswTest : public ::testing::Test {
         vdpu_config.vdpu_sw_reset = false;
         vdpu_config.log_idset = true;
 
+        // Try XDMA card first
         vdpu_config.vdpu_card_index = {XDMA_CARD_INDEX};
-        index = new faiss::VdpuIndexHNSW(dimension, M, METRIC_L2, vdpu_config);
+        index = std::make_unique<faiss::VdpuIndexHNSW>(
+                dimension, M, METRIC_L2, vdpu_config);
 
-        if (!index->vdpu_hnsw.is_vdpu_available()) {
+        if (!index->is_vdpu_available()) {
+            // Try QDMA card
             vdpu_config.vdpu_card_index = {QDMA_CARD_INDEX};
-            index = new faiss::VdpuIndexHNSW(
+            index = std::make_unique<faiss::VdpuIndexHNSW>(
                     dimension, M, METRIC_L2, vdpu_config);
         }
-        if (!index->vdpu_hnsw.is_vdpu_available()) {
-            GTEST_FAIL() << "No VDPU card available";
+
+        if (!index->is_vdpu_available()) {
+            // If no VDPU available, skip tests that require VDPU
+            std::cout
+                    << "[WARNING] No VDPU card available, tests will be skipped"
+                    << std::endl;
+            vdpu_available = false;
+        } else {
+            vdpu_available = true;
         }
 
         // Create training vectors
@@ -45,7 +56,7 @@ class VdpuIndexHnswTest : public ::testing::Test {
     }
 
     void TearDown() override {
-        delete index;
+        // unique_ptr will handle cleanup automatically
     }
 
     // Helper function to get ground truth results
@@ -114,25 +125,40 @@ class VdpuIndexHnswTest : public ::testing::Test {
     static constexpr size_t k = 5;
 
     faiss::vdpu::VdpuConfig vdpu_config;
-    faiss::VdpuIndexHNSW* index;
+    std::unique_ptr<faiss::VdpuIndexHNSW> index;
     std::vector<float> train_vectors;
     std::vector<float> query_vectors;
+    bool vdpu_available = false;
 };
 
 TEST_F(VdpuIndexHnswTest, ConstructorTest) {
     EXPECT_EQ(index->d, dimension);
     EXPECT_EQ(index->metric_type, METRIC_L2);
     EXPECT_EQ(index->ntotal, 0);
-    EXPECT_TRUE(index->vdpu_hnsw.is_vdpu_available());
-    EXPECT_TRUE(vdpu_config.check_vdpu_work_condition(num_vectors));
+
+    if (vdpu_available) {
+        EXPECT_TRUE(index->is_vdpu_available());
+        EXPECT_TRUE(vdpu_config.check_vdpu_work_condition(num_vectors));
+        std::cout << "[INFO] VDPU is available for testing" << std::endl;
+    } else {
+        GTEST_SKIP() << "VDPU not available, skipping VDPU-specific tests";
+    }
 }
 
 TEST_F(VdpuIndexHnswTest, AddVectorsTest) {
+    if (!vdpu_available) {
+        GTEST_SKIP() << "VDPU not available, skipping test";
+    }
+
     index->add(num_vectors, train_vectors.data());
     EXPECT_EQ(index->ntotal, num_vectors);
 }
 
 TEST_F(VdpuIndexHnswTest, RecallTest) {
+    if (!vdpu_available) {
+        GTEST_SKIP() << "VDPU not available, skipping test";
+    }
+
     index->add(num_vectors, train_vectors.data());
 
     std::vector<faiss::idx_t> gt_labels, test_labels;
@@ -156,6 +182,6 @@ TEST_F(VdpuIndexHnswTest, RecallTest) {
 
     float average_recall = total_recall / num_queries;
 
-    // VDPU HNSW should provide reasonable recall (at least 90%)
+    // VDPU HNSW should provide reasonable recall (at least 95%)
     EXPECT_GE(average_recall, 0.95f) << "Average recall: " << average_recall;
 }
