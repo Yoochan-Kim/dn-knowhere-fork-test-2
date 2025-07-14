@@ -178,7 +178,7 @@ struct HNSW {
     /// add n random levels to table (for debugging...)
     void fill_with_random_links(size_t n);
 
-    virtual void add_links_starting_from(
+    void add_links_starting_from(
             DistanceComputer& ptdis,
             storage_idx_t pt_id,
             storage_idx_t nearest,
@@ -190,7 +190,7 @@ struct HNSW {
 
     /** add point pt_id on all levels <= pt_level and build the link
      * structure for them. */
-    virtual void add_with_locks(
+    void add_with_locks(
             DistanceComputer& ptdis,
             int pt_level,
             int pt_id,
@@ -232,57 +232,6 @@ struct HNSW {
             bool keep_max_size_level0 = false);
 
     void permute_entries(const idx_t* map);
-
-    static void shrink_neighbor_list_closer(
-            DistanceComputer& qdis,
-            std::priority_queue<NodeDistCloser>& resultSet1,
-            int max_size,
-            bool keep_max_size_level0 = false);
-
-    virtual void add_link(
-            HNSW& hnsw,
-            DistanceComputer& qdis,
-            storage_idx_t src,
-            storage_idx_t dest,
-            int level,
-            bool keep_max_size_level0 = false);
-
-    virtual void search_neighbors_to_add(
-            HNSW& hnsw,
-            DistanceComputer& qdis,
-            std::priority_queue<NodeDistCloser>& results,
-            int entry_point,
-            float d_entry_point,
-            int level,
-            VisitedTable& vt);
-
-    static HNSWStats greedy_update_nearest(
-            const HNSW& hnsw,
-            DistanceComputer& qdis,
-            int level,
-            storage_idx_t& nearest,
-            float& d_nearest);
-
-    static int search_from_candidates(
-            const HNSW& hnsw,
-            DistanceComputer& qdis,
-            ResultHandler<C>& res,
-            MinimaxHeap& candidates,
-            VisitedTable& vt,
-            HNSWStats& stats,
-            int level,
-            int nres_in = 0,
-            const SearchParametersHNSW* params = nullptr);
-
-    static std::priority_queue<HNSW::Node> search_from_candidate_unbounded(
-            const HNSW& hnsw,
-            const Node& node,
-            DistanceComputer& qdis,
-            int ef,
-            VisitedTable* vt,
-            HNSWStats& stats);
-
-    static int extract_k_from_ResultHandler(ResultHandler<C>& res);
 };
 
 struct HNSWStats {

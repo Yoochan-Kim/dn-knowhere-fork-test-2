@@ -67,7 +67,7 @@ HNSWStats hnsw_stats;
  * add / search blocks of descriptors
  **************************************************************/
 
-
+namespace {
 
 DistanceComputer* storage_distance_computer(const Index* storage) {
     if (is_similarity_metric(storage->metric_type)) {
@@ -77,7 +77,7 @@ DistanceComputer* storage_distance_computer(const Index* storage) {
     }
 }
 
-void IndexHNSW::hnsw_add_vertices(
+void hnsw_add_vertices(
         IndexHNSW& index_hnsw,
         size_t n0,
         size_t n,
@@ -226,15 +226,17 @@ void IndexHNSW::hnsw_add_vertices(
     }
 }
 
+} // namespace
+
 /**************************************************************
  * IndexHNSW implementation
  **************************************************************/
 
 IndexHNSW::IndexHNSW(int d, int M, MetricType metric)
-        : Index(d, metric), hnsw(*hnsw_ptr), hnsw_ptr(new HNSW(M)) {}
+        : Index(d, metric), hnsw(M) {}
 
 IndexHNSW::IndexHNSW(Index* storage, int M)
-        : Index(storage->d, storage->metric_type), hnsw(*hnsw_ptr), hnsw_ptr(new HNSW(M)), storage(storage) {}
+        : Index(storage->d, storage->metric_type), hnsw(M), storage(storage) {}
 
 IndexHNSW::~IndexHNSW() {
     if (own_fields) {
@@ -251,10 +253,10 @@ void IndexHNSW::train(idx_t n, const float* x) {
     is_trained = true;
 }
 
-
+namespace {
 
 template <class BlockResultHandler>
-void IndexHNSW::hnsw_search(
+void hnsw_search(
         const IndexHNSW* index,
         idx_t n,
         const float* x,
@@ -308,7 +310,7 @@ void IndexHNSW::hnsw_search(
     hnsw_stats.combine({n1, n2, ndis, nhops});
 }
 
-
+} // anonymous namespace
 
 void IndexHNSW::search(
         idx_t n,
@@ -322,7 +324,7 @@ void IndexHNSW::search(
     using RH = HeapBlockResultHandler<HNSW::C>;
     RH bres(n, distances, labels, k);
 
-    IndexHNSW::hnsw_search(this, n, x, bres, params_in);
+    hnsw_search(this, n, x, bres, params_in);
 
     if (is_similarity_metric(this->metric_type)) {
         // we need to revert the negated distances
@@ -341,7 +343,7 @@ void IndexHNSW::range_search(
     using RH = RangeSearchBlockResultHandler<HNSW::C>;
     RH bres(result, radius);
 
-    IndexHNSW::hnsw_search(this, n, x, bres, params);
+    hnsw_search(this, n, x, bres, params);
 
     if (is_similarity_metric(this->metric_type)) {
         // we need to revert the negated distances
