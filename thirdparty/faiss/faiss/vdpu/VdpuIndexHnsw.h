@@ -47,10 +47,8 @@ class VdpuIndexHNSW : public IndexHNSW {
    private:
     ::vdpu::IVDPU* vdpu_{nullptr}; /// VDPU interface (non-owning pointer)
     const vdpu::VdpuConfig* vdpu_config_{
-            nullptr};                /// Reference to configuration
-    IndexHNSW* index_hnsw_{nullptr}; /// Internal HNSW index (for wrapped mode)
-    bool owns_index_hnsw_{false};    /// Whether we own the index_hnsw_
-    int dimension_{0};               /// Vector dimension
+            nullptr};                   /// Reference to configuration
+    int dimension_{0};                  /// Vector dimension
     MetricType metric_type_{METRIC_L2}; /// Distance metric type
 
     void init_vdpu_engine();

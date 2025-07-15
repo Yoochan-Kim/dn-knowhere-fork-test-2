@@ -39,8 +39,7 @@ class VdpuIndexHnswTest : public ::testing::Test {
         if (!index->is_vdpu_available()) {
             // If no VDPU available, skip tests that require VDPU
             std::cout
-                    << "[WARNING] No VDPU card available, tests will be skipped"
-                    << std::endl;
+                    << "[WARNING] No VDPU card available, tests will be skipped\n";
             vdpu_available = false;
         } else {
             vdpu_available = true;
@@ -139,7 +138,7 @@ TEST_F(VdpuIndexHnswTest, ConstructorTest) {
     if (vdpu_available) {
         EXPECT_TRUE(index->is_vdpu_available());
         EXPECT_TRUE(vdpu_config.check_vdpu_work_condition(num_vectors));
-        std::cout << "[INFO] VDPU is available for testing" << std::endl;
+        std::cout << "[INFO] VDPU is available for testing\n";
     } else {
         GTEST_SKIP() << "VDPU not available, skipping VDPU-specific tests";
     }

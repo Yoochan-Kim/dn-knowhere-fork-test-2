@@ -22,8 +22,6 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         const vdpu::VdpuConfig& config)
         : IndexHNSW(new IndexFlat(d, metric), M),
           vdpu_config_(&config),
-          index_hnsw_(nullptr),
-          owns_index_hnsw_(false),
           dimension_(d),
           metric_type_(metric) {
     own_fields = true; // We own the storage
@@ -31,69 +29,82 @@ VdpuIndexHNSW::VdpuIndexHNSW(
 }
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
-    if (owns_index_hnsw_ && index_hnsw_) {
-        delete index_hnsw_;
-        index_hnsw_ = nullptr;
+    if (vdpu_) {
+        vdpu_->destroyInstance();
     }
 }
 
 void VdpuIndexHNSW::init_vdpu_engine() {
+    // Check available FPGA cards
+    std::vector<size_t> available_fpga;
     try {
-        // Check available FPGA cards
-        std::vector<size_t> available_fpga =
-                ::vdpu::IVDPU::list_available_fpga();
-        if (available_fpga.empty()) {
-            std::cout << "[DEBUG][Warning] No VDPU cards available"
-                      << std::endl;
+        available_fpga = ::vdpu::IVDPU::list_available_fpga();
+    } catch (const std::exception& e) {
+        std::cout << "[DEBUG][Warning] Failed to list available FPGA cards: "
+                  << e.what() << "\n";
+        vdpu_ = nullptr;
+        return;
+    }
+
+    if (available_fpga.empty()) {
+        std::cout << "[DEBUG][Warning] No VDPU cards available\n";
+        return;
+    }
+
+    for (auto target_vdpu_index : vdpu_config_->vdpu_card_index) {
+        if (std::find(
+                    available_fpga.begin(),
+                    available_fpga.end(),
+                    target_vdpu_index) == available_fpga.end()) {
+            std::cout << "[DEBUG][Warning] VDPU card " << target_vdpu_index
+                      << " is not available.\n";
             return;
         }
+    }
 
-        for (auto target_vdpu_index : vdpu_config_->vdpu_card_index) {
-            if (std::find(
-                        available_fpga.begin(),
-                        available_fpga.end(),
-                        target_vdpu_index) == available_fpga.end()) {
-                std::cout << "[DEBUG][Warning] VDPU card " << target_vdpu_index
-                          << " is not available." << std::endl;
-                return;
-            }
-        }
+    // Check dimension support
+    if (dimension_ != 512 && dimension_ != 1024) {
+        std::cout
+                << "[DEBUG][Warning] VDPU only supports 512 and 1024 dimensions, current dim: "
+                << dimension_ << "\n";
+        return;
+    }
 
-        // Check dimension support
-        if (dimension_ != 512 && dimension_ != 1024) {
-            std::cout
-                    << "[DEBUG][Warning] VDPU only supports 512 and 1024 dimensions, current dim: "
-                    << dimension_ << std::endl;
-            return;
-        }
+    // Check configuration validity
+    if (!vdpu_config_->check_vdpu_work_condition(
+                vdpu_config_->vdpu_min_idset_size_)) {
+        std::cout
+                << "[DEBUG][Warning] Invalid VDPU configuration: min_idset_size("
+                << vdpu_config_->vdpu_min_idset_size_ << ") is not valid"
+                << "\n";
+        return;
+    }
 
-        // Check configuration validity
-        if (!vdpu_config_->check_vdpu_work_condition(
-                    vdpu_config_->vdpu_min_idset_size_)) {
-            std::cout
-                    << "[DEBUG][Warning] Invalid VDPU configuration: min_idset_size("
-                    << vdpu_config_->vdpu_min_idset_size_ << ") is not valid"
-                    << std::endl;
-            return;
-        }
-
-        // Initialize VDPU interface
+    // Initialize VDPU interface
+    try {
         if (!vdpu_config_->vdpu_card_index.empty()) {
             vdpu_ = &::vdpu::IVDPU::getInstance(
                     vdpu_config_->vdpu_card_index, vdpu_config_->vdpu_sw_reset);
         } else {
             vdpu_ = &::vdpu::IVDPU::getInstance(vdpu_config_->vdpu_sw_reset);
         }
+    } catch (const std::exception& e) {
+        std::cout << "[DEBUG][Warning] Failed to get VDPU instance: "
+                  << e.what() << "\n";
+        vdpu_ = nullptr;
+        return;
+    }
 
-        if (vdpu_) {
+    if (vdpu_) {
+        try {
             vdpu_->setDimension(dimension_);
             std::cout << "[DEBUG] VDPU initialized successfully with dimension "
-                      << dimension_ << std::endl;
+                      << dimension_ << "\n";
+        } catch (const std::exception& e) {
+            std::cout << "[DEBUG][Warning] Failed to set VDPU dimension: "
+                      << e.what() << "\n";
+            vdpu_ = nullptr;
         }
-    } catch (const std::exception& e) {
-        std::cout << "[DEBUG][Warning] Failed to initialize VDPU: " << e.what()
-                  << std::endl;
-        vdpu_ = nullptr;
     }
 }
 
@@ -152,7 +163,7 @@ void VdpuIndexHNSW::search(
 
     // VDPU-accelerated search
     // Need to implement this for VDPU-accelerated search
-    std::cout << "[DEBUG] Using VDPU-accelerated search" << std::endl;
+    std::cout << "[DEBUG] Using VDPU-accelerated search\n";
     IndexHNSW::search(n, x, k, distances, labels, params);
 }
 

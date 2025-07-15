@@ -39,20 +39,21 @@ float VdpuDistanceComputer::calculate_vdpu_distance(
         const std::vector<float>& query_vec,
         const std::vector<size_t>& indices,
         FallbackFunc fallback_func) {
+    std::vector<std::pair<size_t, float>> results;
     try {
-        auto results = vdpu->calculate_distance(query_vec, indices);
-        if (!results.empty()) {
-            return results[0].second; // second is float distance
-        } else {
-            std::cout
-                    << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
-                    << "falling back to CPU calculation" << std::endl;
-            return fallback_func();
-        }
+        results = vdpu->calculate_distance(query_vec, indices);
     } catch (const std::exception& e) {
         std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
-                  << e.what() << ", falling back to CPU calculation"
-                  << std::endl;
+                  << e.what() << ", falling back to CPU calculation\n";
+        return fallback_func();
+    }
+
+    if (!results.empty()) {
+        return results[0].second; // second is float distance
+    } else {
+        std::cout
+                << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
+                << "falling back to CPU calculation\n";
         return fallback_func();
     }
 }
@@ -116,25 +117,26 @@ std::vector<std::pair<size_t, float>> VdpuDistanceComputer::
 std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
         const std::vector<float>& query_vec,
         const std::vector<size_t>& indices) {
-    std::vector<std::pair<size_t, float>> results;
     if (indices.empty()) {
         std::cout
                 << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
     }
+
+    std::vector<std::pair<size_t, float>> results;
     try {
         results = vdpu->calculate_distance(query_vec, indices);
-        if (!results.empty()) {
-            return results;
-        } else {
-            std::cout
-                    << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
-                    << "falling back to CPU calculation" << std::endl;
-            return calculate_distance_fallback(query_vec, indices);
-        }
     } catch (const std::exception& e) {
         std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
-                  << e.what() << ", falling back to CPU calculation"
-                  << std::endl;
+                  << e.what() << ", falling back to CPU calculation\n";
+        return calculate_distance_fallback(query_vec, indices);
+    }
+
+    if (!results.empty()) {
+        return results;
+    } else {
+        std::cout
+                << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
+                << "falling back to CPU calculation\n";
         return calculate_distance_fallback(query_vec, indices);
     }
 }
