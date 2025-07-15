@@ -18,16 +18,10 @@ struct DistanceComputer;
 
 class VdpuIndexHNSW : public IndexHNSW {
    public:
-    /// Constructor with new storage
     explicit VdpuIndexHNSW(
             int d,
             int M,
             MetricType metric,
-            const vdpu::VdpuConfig& config);
-
-    /// Constructor with existing IndexHNSW
-    explicit VdpuIndexHNSW(
-            IndexHNSW* index_hnsw,
             const vdpu::VdpuConfig& config);
 
     ~VdpuIndexHNSW() override;

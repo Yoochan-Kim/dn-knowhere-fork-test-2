@@ -30,28 +30,6 @@ VdpuIndexHNSW::VdpuIndexHNSW(
     init_vdpu_engine();
 }
 
-VdpuIndexHNSW::VdpuIndexHNSW(
-        IndexHNSW* index_hnsw,
-        const vdpu::VdpuConfig& config)
-        : IndexHNSW(
-                  index_hnsw->storage,
-                  index_hnsw->hnsw.cum_nneighbor_per_level.size() > 1
-                          ? index_hnsw->hnsw.cum_nneighbor_per_level[1]
-                          : 32),
-          vdpu_config_(&config),
-          index_hnsw_(index_hnsw),
-          owns_index_hnsw_(true),
-          dimension_(index_hnsw->d),
-          metric_type_(index_hnsw->metric_type) {
-    own_fields = false; // We don't own the storage
-
-    // Copy HNSW state from the existing index
-    hnsw = index_hnsw->hnsw;
-    ntotal = index_hnsw->ntotal;
-
-    init_vdpu_engine();
-}
-
 VdpuIndexHNSW::~VdpuIndexHNSW() {
     if (owns_index_hnsw_ && index_hnsw_) {
         delete index_hnsw_;
