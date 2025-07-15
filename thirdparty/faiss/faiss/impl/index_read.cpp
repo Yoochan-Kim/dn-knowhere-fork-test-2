@@ -62,6 +62,8 @@
 #include <faiss/IndexBinaryHash.h>
 #include <faiss/IndexBinaryIVF.h>
 
+#include <faiss/vdpu/VdpuIndexHnsw.h>
+
 // mmap-ing and viewing facilities
 #include <faiss/impl/maybe_owned_vector.h>
 
@@ -1367,7 +1369,7 @@ Index* read_index(IOReader* f, int io_flags) {
             h == fourcc("IHNf") || h == fourcc("IHNp") || h == fourcc("IHNs") ||
             h == fourcc("IHN2") || h == fourcc("IHNc") || h == fourcc("IHN9") ||
             h == fourcc("IHN8") || h == fourcc("IHN7") || h == fourcc("IHN6") ||
-            h == fourcc("IHN5")) {
+            h == fourcc("IHN5") || h == fourcc("IHNv")) {
         IndexHNSW* idxhnsw = nullptr;
         if (h == fourcc("IHNf"))
             idxhnsw = new IndexHNSWFlat();
@@ -1389,6 +1391,8 @@ Index* read_index(IOReader* f, int io_flags) {
             idxhnsw = new IndexHNSWProductResidualQuantizer();
         if (h == fourcc("IHN5"))
             idxhnsw = new IndexHNSWProductResidualQuantizerCosine();
+        if (h == fourcc("IHNv"))
+            idxhnsw = new VdpuIndexHNSW();
         read_index_header(idxhnsw, f);
         if (h == fourcc("IHNc")) {
             READ1(idxhnsw->keep_max_size_level0);
@@ -1401,6 +1405,15 @@ Index* read_index(IOReader* f, int io_flags) {
         idxhnsw->own_fields = idxhnsw->storage != nullptr;
         if (h == fourcc("IHNp") && !(io_flags & IO_FLAG_PQ_SKIP_SDC_TABLE)) {
             dynamic_cast<IndexPQ*>(idxhnsw->storage)->pq.compute_sdc_table();
+        }
+        if (h == fourcc("IHNv")) {
+            auto idx_vdpu_hnsw = dynamic_cast<VdpuIndexHNSW*>(idxhnsw);
+            READ1(idx_vdpu_hnsw->vdpu_config.vdpu_idset_limit);
+            READ1(idx_vdpu_hnsw->vdpu_config.log_idset);
+            READ1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
+            READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
+            READVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
+            idx_vdpu_hnsw->init_vdpu_engine();
         }
         idx = idxhnsw;
     } else if (

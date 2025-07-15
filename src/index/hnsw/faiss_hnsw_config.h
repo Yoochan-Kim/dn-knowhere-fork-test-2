@@ -271,7 +271,7 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
         
         config.log_idset = false;
         config.vdpu_sw_reset = vdpu_sw_reset.value();
-        config.vdpu_min_idset_size_ = 0;
+        config.vdpu_min_idset_size = 0;
 
         // Parse the vdpu_card_index string into a vector of size_t
         config.vdpu_card_index = parseCardIndices();

@@ -20,7 +20,7 @@ class VdpuIndexHnswTest : public ::testing::Test {
    protected:
     void SetUp() override {
         // Initialize VDPU configuration
-        vdpu_config.vdpu_min_idset_size_ = 32;
+        vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
         vdpu_config.log_idset = true;
 

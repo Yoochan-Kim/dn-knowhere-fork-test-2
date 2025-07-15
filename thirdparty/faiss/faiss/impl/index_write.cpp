@@ -61,6 +61,8 @@
 #include <faiss/IndexBinaryHash.h>
 #include <faiss/IndexBinaryIVF.h>
 
+#include <faiss/vdpu/VdpuIndexHnsw.h>
+
 /*************************************************************
  * The I/O format is the content of the class. For objects that are
  * inherited, like Index, a 4-character-code (fourcc) indicates which
@@ -1004,8 +1006,9 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
                 : dynamic_cast<const IndexHNSWPQCosine*>(idx)   ? fourcc("IHN7")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizer*>(idx)   ? fourcc("IHN6")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizerCosine*>(idx)   ? fourcc("IHN5")
+                : dynamic_cast<const VdpuIndexHNSW*>(idx) ? fourcc("IHNv")
                                                                 : 0;
-        FAISS_THROW_IF_NOT(h != 0); // TODO(yoochan.kim): write_index doesn't have dynamic_cast logic for VdpuIndexHNSW. When index.Size() is called, it will throw an error.
+        FAISS_THROW_IF_NOT(h != 0);
         WRITE1(h);
         write_index_header(idxhnsw, f);
         if (h == fourcc("IHNc")) {
@@ -1020,6 +1023,14 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
             WRITE1(n4);
         } else {
             write_index(idxhnsw->storage, f);
+        }
+        if (h == fourcc("IHNv")) {
+            auto idx_vdpu_hnsw = dynamic_cast<const VdpuIndexHNSW*>(idxhnsw);
+            WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_idset_limit);
+            WRITE1(idx_vdpu_hnsw->vdpu_config.log_idset);
+            WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
+            WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
+            WRITEVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
         }
     } else if (const IndexNSG* idxnsg = dynamic_cast<const IndexNSG*>(idx)) {
         uint32_t h = dynamic_cast<const IndexNSGFlat*>(idx) ? fourcc("INSf")

@@ -16,6 +16,7 @@
 #include "catch2/catch_approx.hpp"
 #include "catch2/catch_test_macros.hpp"
 #include "catch2/generators/catch_generators.hpp"
+#include "knowhere/binaryset.h"
 #include "knowhere/comp/brute_force.h"
 #include "knowhere/comp/index_param.h"
 #include "knowhere/comp/knowhere_config.h"
@@ -103,7 +104,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Train", "[VDPU_HNSW]") {
     // Parametric test using GENERATE
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
 
     SECTION("Training with different configurations") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
@@ -128,7 +129,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Add", "[VDPU_HNSW]") {
 
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
 
     SECTION("Adding vectors to existing index") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
@@ -157,7 +158,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
     
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
     
     SECTION("Search") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
@@ -182,7 +183,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
 TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU_HNSW]") {
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
     
     SECTION("Testing VDPU_HNSW Data Types") {
         auto fp32_index = CreateIndex();
@@ -194,5 +195,50 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU_HNSW]") {
         auto build_status = fp32_index.value().Build(train_ds, conf);
         REQUIRE(build_status == knowhere::Status::success);
         REQUIRE(fp32_index.value().Count() == nb);
+    }
+}
+
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
+    if (!IsVdpuIndexAvailable()) {
+        SKIP("VDPU_HNSW not available in this environment");
+    }
+
+    auto distance_type = GENERATE("L2");
+    auto dim = GENERATE(512);
+    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
+
+    SECTION("Serializing and deserializing an index") {
+        auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
+        auto query_ds_ptr = GenVdpuDataSet(nq, dim, 123);
+        auto vdpu_index = CreateIndex();
+
+        REQUIRE(vdpu_index.has_value());
+
+        auto conf = CreateConfig(distance_type, dim, nb);
+
+        auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+        REQUIRE(train_status == knowhere::Status::success);
+
+        auto search_result_before = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
+
+        REQUIRE(search_result_before.has_value());
+        REQUIRE(search_result_before.value()->GetRows() == nq);
+        REQUIRE(search_result_before.value()->GetDim() == topk);
+
+        knowhere::BinarySet binset;
+
+        auto serialize_status = vdpu_index.value().Serialize(binset);
+        REQUIRE(serialize_status == knowhere::Status::success);
+
+        vdpu_index = CreateIndex();
+
+        auto deserialize_status = vdpu_index.value().Deserialize(binset, conf);
+        REQUIRE(deserialize_status == knowhere::Status::success);
+
+        auto search_result_after = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
+
+        REQUIRE(search_result_after.has_value());
+        REQUIRE(search_result_after.value()->GetRows() == nq);
+        REQUIRE(search_result_after.value()->GetDim() == topk);
     }
 }

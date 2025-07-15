@@ -22,7 +22,7 @@ class VdpuDistanceComputerTest : public ::testing::Test {
         dimension = 512;
         M = 16;
         vdpu_config = std::make_unique<VdpuConfig>();
-        vdpu_config->vdpu_min_idset_size_ = 100;
+        vdpu_config->vdpu_min_idset_size = 100;
         vdpu_config->vdpu_sw_reset = false;
 
         // Create index - it will handle VDPU initialization internally

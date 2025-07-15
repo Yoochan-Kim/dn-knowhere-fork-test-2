@@ -18,11 +18,13 @@ struct DistanceComputer;
 
 class VdpuIndexHNSW : public IndexHNSW {
    public:
+    VdpuIndexHNSW() {};
+
     explicit VdpuIndexHNSW(
             int d,
             int M,
             MetricType metric,
-            const vdpu::VdpuConfig& config);
+            vdpu::VdpuConfig config);
 
     ~VdpuIndexHNSW() override;
 
@@ -44,12 +46,8 @@ class VdpuIndexHNSW : public IndexHNSW {
     bool is_vdpu_available() const;
     void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx);
 
-   private:
-    ::vdpu::IVDPU* vdpu_{nullptr}; /// VDPU interface (non-owning pointer)
-    const vdpu::VdpuConfig* vdpu_config_{
-            nullptr};                   /// Reference to configuration
-    int dimension_{0};                  /// Vector dimension
-    MetricType metric_type_{METRIC_L2}; /// Distance metric type
+    ::vdpu::IVDPU* vdpu{nullptr};       /// VDPU interface (non-owning pointer)
+    vdpu::VdpuConfig vdpu_config;       /// Reference to configuration
 
     void init_vdpu_engine();
 };
