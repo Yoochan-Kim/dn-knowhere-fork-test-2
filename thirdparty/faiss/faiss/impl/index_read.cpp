@@ -1414,6 +1414,11 @@ Index* read_index(IOReader* f, int io_flags) {
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
             READVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
             idx_vdpu_hnsw->init_vdpu_engine();
+            // Add all vectors in the storage to vdpu memory if available
+            if (idx_vdpu_hnsw->is_vdpu_available() && dynamic_cast<IndexFlat*>(idxhnsw->storage)) {
+                auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);
+                idx_vdpu_hnsw->add_vectors_to_vdpu_mem(storage->ntotal, storage->get_xb(), idx_vdpu_hnsw->ntotal);
+            }
         }
         idx = idxhnsw;
     } else if (
