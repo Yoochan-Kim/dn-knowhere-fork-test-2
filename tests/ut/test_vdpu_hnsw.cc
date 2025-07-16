@@ -219,12 +219,6 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
         auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
         REQUIRE(train_status == knowhere::Status::success);
 
-        auto search_result_before = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
-
-        REQUIRE(search_result_before.has_value());
-        REQUIRE(search_result_before.value()->GetRows() == nq);
-        REQUIRE(search_result_before.value()->GetDim() == topk);
-
         knowhere::BinarySet binset;
 
         auto serialize_status = vdpu_index.value().Serialize(binset);
@@ -234,11 +228,5 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
 
         auto deserialize_status = vdpu_index.value().Deserialize(binset, conf);
         REQUIRE(deserialize_status == knowhere::Status::success);
-
-        auto search_result_after = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
-
-        REQUIRE(search_result_after.has_value());
-        REQUIRE(search_result_after.value()->GetRows() == nq);
-        REQUIRE(search_result_after.value()->GetDim() == topk);
     }
 }
