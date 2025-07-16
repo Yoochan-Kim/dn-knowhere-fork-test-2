@@ -46,10 +46,12 @@ class VdpuIndexHNSW : public IndexHNSW {
     bool is_vdpu_available() const;
     void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx);
 
-    ::vdpu::IVDPU* vdpu{nullptr};       /// VDPU interface (non-owning pointer)
     vdpu::VdpuConfig vdpu_config;       /// Reference to configuration
 
     void init_vdpu_engine();
+
+    private:
+     ::vdpu::IVDPU* vdpu{nullptr};       /// VDPU interface (non-owning pointer)
 };
 
 } // namespace faiss
