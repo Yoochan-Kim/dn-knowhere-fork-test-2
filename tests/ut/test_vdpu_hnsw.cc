@@ -104,7 +104,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Train", "[VDPU_HNSW]") {
     // Parametric test using GENERATE
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
+    auto nb = GENERATE(256, 1000);
 
     SECTION("Training with different configurations") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
@@ -129,7 +129,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Add", "[VDPU_HNSW]") {
 
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
+    auto nb = GENERATE(256, 1000);
 
     SECTION("Adding vectors to existing index") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
@@ -158,7 +158,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
     
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
+    auto nb = GENERATE(256, 1000);
     
     SECTION("Search") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
@@ -183,7 +183,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
 TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU_HNSW]") {
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
+    auto nb = GENERATE(256, 1000);
     
     SECTION("Testing VDPU_HNSW Data Types") {
         auto fp32_index = CreateIndex();
@@ -205,7 +205,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
 
     auto distance_type = GENERATE("L2");
     auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000); // TODO(Taejun Lee): The second iteration of the test failes to lock file
+    auto nb = GENERATE(256, 1000);
 
     SECTION("Serializing and deserializing an index") {
         auto train_ds_ptr = GenVdpuDataSet(nb, dim, 42);
