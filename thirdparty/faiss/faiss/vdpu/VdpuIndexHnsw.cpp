@@ -27,8 +27,8 @@ VdpuIndexHNSW::VdpuIndexHNSW(
 }
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
-    if (vdpu) {
-        vdpu->destroyInstance();
+    if (vdpu_) {
+        vdpu_->destroyInstance();
     }
 }
 
@@ -40,7 +40,7 @@ void VdpuIndexHNSW::init_vdpu_engine() {
     } catch (const std::exception& e) {
         std::cout << "[DEBUG][Warning] Failed to list available FPGA cards: "
                   << e.what() << "\n";
-        vdpu = nullptr;
+        vdpu_ = nullptr;
         return;
     }
 
@@ -81,27 +81,27 @@ void VdpuIndexHNSW::init_vdpu_engine() {
     // Initialize VDPU interface
     try {
         if (!vdpu_config.vdpu_card_index.empty()) {
-            vdpu = &::vdpu::IVDPU::getInstance(
+            vdpu_ = &::vdpu::IVDPU::getInstance(
                     vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset);
         } else {
-            vdpu = &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset);
+            vdpu_ = &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset);
         }
     } catch (const std::exception& e) {
         std::cout << "[DEBUG][Warning] Failed to get VDPU instance: "
                   << e.what() << "\n";
-        vdpu = nullptr;
+        vdpu_ = nullptr;
         return;
     }
 
-    if (vdpu) {
+    if (vdpu_) {
         try {
-            vdpu->setDimension(storage->d);
+            vdpu_->setDimension(storage->d);
             std::cout << "[DEBUG] VDPU initialized successfully with dimension "
                       << storage->d << "\n";
         } catch (const std::exception& e) {
             std::cout << "[DEBUG][Warning] Failed to set VDPU dimension: "
                       << e.what() << "\n";
-            vdpu = nullptr;
+            vdpu_ = nullptr;
         }
     }
 }
@@ -110,7 +110,7 @@ void VdpuIndexHNSW::add_vectors_to_vdpu_mem(
         size_t n,
         const float* x,
         size_t start_idx) {
-    if (!vdpu || !x) {
+    if (!vdpu_ || !x) {
         return;
     }
 
@@ -119,7 +119,7 @@ void VdpuIndexHNSW::add_vectors_to_vdpu_mem(
         for (size_t i = 0; i < n; i++) {
             vectors[i].assign(x + i * storage->d , x + (i + 1) * storage->d);
         }
-        vdpu->write_multiple_vectors(n, storage->d, vectors, start_idx);
+        vdpu_->write_multiple_vectors(n, storage->d, vectors, start_idx);
     } catch (const std::exception& e) {
         FAISS_THROW_MSG(
                 "Failed to add vectors to VDPU memory: " +
@@ -128,11 +128,11 @@ void VdpuIndexHNSW::add_vectors_to_vdpu_mem(
 }
 
 bool VdpuIndexHNSW::is_vdpu_available() const {
-    return vdpu != nullptr;
+    return vdpu_ != nullptr;
 }
 
 DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
-    return new vdpu::VdpuDistanceComputer(this, vdpu);
+    return new vdpu::VdpuDistanceComputer(this, vdpu_);
 }
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {

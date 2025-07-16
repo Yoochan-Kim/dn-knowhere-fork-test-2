@@ -51,7 +51,7 @@ class VdpuIndexHNSW : public IndexHNSW {
     void init_vdpu_engine();
 
     private:
-     ::vdpu::IVDPU* vdpu{nullptr};       /// VDPU interface (non-owning pointer)
+     ::vdpu::IVDPU* vdpu_{nullptr};       /// VDPU interface (non-owning pointer)
 };
 
 } // namespace faiss
