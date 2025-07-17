@@ -34,7 +34,7 @@ class KnowhereConan(ConanFile):
         "with_coverage": [True, False],
         "with_faiss_tests": [True, False],
         "with_light": [True, False],
-        "with_vdpu": [True, False],
+        "with_vdpu": [True, False, "mockup"],
     }
     default_options = {
         "shared": True,
@@ -181,7 +181,12 @@ class KnowhereConan(ConanFile):
         tc.variables["WITH_COVERAGE"] = self.options.with_coverage
         tc.variables["WITH_FAISS_TESTS"] = self.options.with_faiss_tests
         tc.variables["WITH_LIGHT"] = self.options.with_light
-        tc.variables["WITH_VDPU"] = self.options.with_vdpu
+        if self.options.with_vdpu == False:
+            tc.variables["WITH_VDPU"] = False
+        else:
+            tc.variables["WITH_VDPU"] = True
+            tc.variables["VDPU_USE_MOCKUP"] = (self.options.with_vdpu == "mockup")
+            
         tc.generate()
 
         deps = CMakeDeps(self)

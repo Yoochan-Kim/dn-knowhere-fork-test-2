@@ -23,6 +23,7 @@ message(STATUS "Using vdpu_driver from: ${VDPU_DRIVER_GIT_REPO}@${VDPU_DRIVER_GI
 message(STATUS "Using rt_utils from: ${RT_UTILS_GIT_REPO}@${RT_UTILS_GIT_TAG}")
 
 set(VDPU_DRIVER_BUILD_TESTS OFF CACHE BOOL "Disable testing for vdpu_driver" FORCE)
+set(VDPU_MOCKUP ${VDPU_USE_MOCKUP})
 set(RT_UTILS_BUILD_TESTS OFF CACHE BOOL "Disable testing for rt_utils" FORCE)
 
 FetchContent_Declare(
@@ -66,10 +67,12 @@ target_include_directories(vdpu_faiss PRIVATE
   src
 )
 
-# When you don't want to use mockup,
-target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
-# When you want to use mockup,
-# target_compile_definitions(vdpu_faiss PRIVATE VDPU_MOCKUP FINTEGER=int)
+if(VDPU_USE_MOCKUP)
+  message(STATUS "VDPU_MOCKUP is enabled. Mockup VDPU will be used.")
+  target_compile_definitions(vdpu_faiss PRIVATE VDPU_MOCKUP FINTEGER=int)
+else()
+  target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
+endif()
 
 target_compile_options(vdpu_faiss PRIVATE -msse4.2 -mpopcnt)
 
