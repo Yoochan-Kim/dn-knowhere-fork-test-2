@@ -58,7 +58,7 @@ protected:
     const int32_t ef_construction = 50;
     const int32_t ef = 100;
     const bool vdpu_sw_reset = false;
-    const std::string vdpu_card_index = "100";
+    const std::string vdpu_card_index = "0";
 
     VdpuHnswFixture() = default;
     

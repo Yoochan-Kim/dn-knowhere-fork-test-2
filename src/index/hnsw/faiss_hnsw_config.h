@@ -261,7 +261,7 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             .for_train();
         KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_card_index)
             .description("VDPU card indices to use")
-            .set_default("100")
+            .set_default("0")
             .for_train();
     }
 
