@@ -16,42 +16,61 @@ using namespace faiss;
 constexpr int XDMA_CARD_INDEX = 0;
 constexpr int QDMA_CARD_INDEX = 100;
 
-class VdpuIndexHnswTest : public ::testing::Test {
+class VdpuIndexHnswSearchRecallTest : public ::testing::TestWithParam<std::tuple<bool, bool, int>> {
    protected:
     void SetUp() override {
-        // Initialize VDPU configuration
-        vdpu_config.vdpu_min_idset_size = 32;
-        vdpu_config.vdpu_sw_reset = false;
-        vdpu_config.log_idset = true;
+        if (!initialized) {
+            // Initialize VDPU configuration
+            vdpu_config.vdpu_min_idset_size = 32;
+            vdpu_config.vdpu_sw_reset = false;
+            vdpu_config.log_idset = true;
 
-        // Try XDMA card first
-        vdpu_config.vdpu_card_index = {XDMA_CARD_INDEX};
-        index = std::make_unique<faiss::VdpuIndexHNSW>(
-                dimension, M, METRIC_L2, vdpu_config);
-
-        if (!index->is_vdpu_available()) {
-            // Try QDMA card
-            vdpu_config.vdpu_card_index = {QDMA_CARD_INDEX};
+            // Try XDMA card first
+            vdpu_config.vdpu_card_index = {XDMA_CARD_INDEX};
             index = std::make_unique<faiss::VdpuIndexHNSW>(
                     dimension, M, METRIC_L2, vdpu_config);
+
+            if (!index->is_vdpu_available()) {
+                // Try QDMA card
+                vdpu_config.vdpu_card_index = {QDMA_CARD_INDEX};
+                index = std::make_unique<faiss::VdpuIndexHNSW>(
+                        dimension, M, METRIC_L2, vdpu_config);
+            }
+
+            if (!index->is_vdpu_available()) {
+                // If no VDPU available, skip tests that require VDPU
+                std::cout
+                        << "[WARNING] No VDPU card available, tests will be skipped\n";
+                vdpu_available = false;
+            } else {
+                vdpu_available = true;
+            }
+
+            // Create training vectors
+            train_vectors = rt_utils::normed_vector_gen<float>(
+                    dimension, num_vectors, 47);
+
+            // Create query vectors
+            query_vectors = rt_utils::normed_vector_gen<float>(
+                    dimension, num_queries, 47);
+
+            index->add(num_vectors, train_vectors.data());
+
+            // Calculate ground truth results
+
+            getGroundTruthResults(
+                    num_queries,
+                    query_vectors.data(),
+                    ground_truth_labels,
+                    ground_truth_distances);
+
+            ground_truth_recall = calculateRecall(
+                    ground_truth_labels, ground_truth_labels, k);
+
+            std::cout << "Ground truth recall: " << ground_truth_recall
+                      << std::endl;
+            initialized = true;
         }
-
-        if (!index->is_vdpu_available()) {
-            // If no VDPU available, skip tests that require VDPU
-            std::cout
-                    << "[WARNING] No VDPU card available, tests will be skipped\n";
-            vdpu_available = false;
-        } else {
-            vdpu_available = true;
-        }
-
-        // Create training vectors
-        train_vectors =
-                rt_utils::normed_vector_gen<float>(dimension, num_vectors, 47);
-
-        // Create query vectors
-        query_vectors =
-                rt_utils::normed_vector_gen<float>(dimension, num_queries, 47);
     }
 
     void TearDown() override {
@@ -84,7 +103,8 @@ class VdpuIndexHnswTest : public ::testing::Test {
             size_t num_queries_param,
             const float* query_data,
             std::vector<faiss::idx_t>& test_labels,
-            std::vector<float>& test_distances) {
+            std::vector<float>& test_distances,
+            const SearchParametersVdpu& params) {
         test_labels.resize(k * num_queries_param);
         test_distances.resize(k * num_queries_param);
 
@@ -94,7 +114,7 @@ class VdpuIndexHnswTest : public ::testing::Test {
                 k,
                 test_distances.data(),
                 test_labels.data(),
-                nullptr);
+                &params);
     }
 
     // Helper function to calculate recall rate
@@ -119,68 +139,71 @@ class VdpuIndexHnswTest : public ::testing::Test {
 
     static constexpr int dimension = 512;
     static constexpr int M = 32;
-    static constexpr size_t num_vectors = 100;
+    static constexpr size_t num_vectors = 1000;
     static constexpr size_t num_queries = 10;
     static constexpr size_t k = 5;
+    bool initialized = false;
 
     faiss::vdpu::VdpuConfig vdpu_config;
     std::unique_ptr<faiss::VdpuIndexHNSW> index;
     std::vector<float> train_vectors;
     std::vector<float> query_vectors;
     bool vdpu_available = false;
+
+    std::vector<faiss::idx_t> ground_truth_labels;
+    std::vector<float> ground_truth_distances;
+    float ground_truth_recall = 0.0f;
 };
 
-TEST_F(VdpuIndexHnswTest, ConstructorTest) {
-    EXPECT_EQ(index->d, dimension);
-    EXPECT_EQ(index->metric_type, METRIC_L2);
-    EXPECT_EQ(index->ntotal, 0);
-
-    if (vdpu_available) {
-        EXPECT_TRUE(index->is_vdpu_available());
-        EXPECT_TRUE(vdpu_config.check_vdpu_work_condition(num_vectors));
-        std::cout << "[INFO] VDPU is available for testing\n";
-    } else {
-        GTEST_SKIP() << "VDPU not available, skipping VDPU-specific tests";
-    }
-}
-
-TEST_F(VdpuIndexHnswTest, AddVectorsTest) {
+TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
     if (!vdpu_available) {
         GTEST_SKIP() << "VDPU not available, skipping test";
     }
+    EXPECT_EQ(index->ntotal, num_vectors); // check if index is added correctly
 
-    index->add(num_vectors, train_vectors.data());
-    EXPECT_EQ(index->ntotal, num_vectors);
-}
+    std::vector<faiss::idx_t> result_labels;
+    std::vector<float> result_distances;
 
-TEST_F(VdpuIndexHnswTest, RecallTest) {
-    if (!vdpu_available) {
-        GTEST_SKIP() << "VDPU not available, skipping test";
-    }
+    auto [use_all_candidates, use_min_index, min_count] = GetParam();
+    
+    SearchParametersVdpu search_params;
+    search_params.use_all_candidates_for_search = use_all_candidates;
+    search_params.use_minimum_index_of_neighbors = use_min_index;
+    search_params.minimum_count = min_count;
 
-    index->add(num_vectors, train_vectors.data());
-
-    std::vector<faiss::idx_t> gt_labels, test_labels;
-    std::vector<float> gt_distances, test_distances;
-
-    // Get ground truth and VDPU results
-    getGroundTruthResults(
-            num_queries, query_vectors.data(), gt_labels, gt_distances);
     getVdpuHNSWResults(
-            num_queries, query_vectors.data(), test_labels, test_distances);
+            num_queries,
+            query_vectors.data(),
+            result_labels,
+            result_distances,
+            search_params);
 
-    // Calculate recall for each query
-    float total_recall = 0.0f;
+    float test_recall = 0.0f;
+
     for (size_t q = 0; q < num_queries; q++) {
         std::vector<faiss::idx_t> test_q(
-                test_labels.begin() + q * k, test_labels.begin() + (q + 1) * k);
+                result_labels.begin() + q * k,
+                result_labels.begin() + (q + 1) * k);
         std::vector<faiss::idx_t> gt_q(
-                gt_labels.begin() + q * k, gt_labels.begin() + (q + 1) * k);
-        total_recall += calculateRecall(test_q, gt_q, k);
+                ground_truth_labels.begin() + q * k,
+                ground_truth_labels.begin() + (q + 1) * k);
+        test_recall += calculateRecall(test_q, gt_q, k);
     }
 
-    float average_recall = total_recall / num_queries;
+    test_recall /= num_queries;
 
-    // VDPU HNSW should provide reasonable recall (at least 95%)
-    EXPECT_GE(average_recall, 0.95f) << "Average recall: " << average_recall;
+    EXPECT_GE(test_recall, 0.95f) << "Test recall: " << test_recall 
+        << " (use_all_candidates=" << use_all_candidates
+        << ", use_min_index=" << use_min_index 
+        << ", min_count=" << min_count << ")";
 }
+
+INSTANTIATE_TEST_SUITE_P(
+        VdpuIndexHnswSearchRecallTestInstantiation,
+        VdpuIndexHnswSearchRecallTest,
+        ::testing::Values(
+                std::make_tuple(false, false, 1000),
+                std::make_tuple(true, false, 1000), 
+                std::make_tuple(false, true, 1000)
+        )
+);

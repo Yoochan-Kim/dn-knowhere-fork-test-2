@@ -154,5 +154,11 @@ std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
     return calculate_distance(query_vec, indices);
 }
 
+std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
+        const std::vector<float>& query_vec,
+        const size_t& index) {
+    std::vector<size_t> indices{index};
+    return calculate_distance(query_vec, indices);
+}
 } // namespace vdpu
 } // namespace faiss
