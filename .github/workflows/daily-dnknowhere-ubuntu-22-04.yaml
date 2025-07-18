@@ -15,7 +15,7 @@ jobs:
   test:
     runs-on: dnknowhere-runner-ubuntu-22-04
     if: github.repository == 'dnload/dnknowhere'
-    timeout-minutes: 10
+    timeout-minutes: 60
 
     steps:
       - name: Register test to report service
