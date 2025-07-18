@@ -1,0 +1,62 @@
+name: PR dnknowhere [unit test, vdpu mockup]
+run-name: "${{github.triggering_actor}} - PR #${{ github.event.pull_request.number }} dnknowhere [unit test, vdpu test]"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions: write-all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  USER_EMAIL: devops@dnotitia.com
+  USER_NAME: devops-dn
+
+jobs:
+  ubuntu-22-04:
+    if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
+    runs-on: dnknowhere-runner-ubuntu-22-04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: dnknowhere build and test
+        uses: dnload/devops-actions/.github/actions/dnknowhere@main
+        with:
+          test_type: "vdpu"
+          is_vdpu_mockup: "true"
+
+  ubuntu-24-04:
+    if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: dnknowhere build and test 
+        uses: dnload/devops-actions/.github/actions/dnknowhere@main
+        with:
+          test_type: "vdpu"
+          is_vdpu_mockup: "true"

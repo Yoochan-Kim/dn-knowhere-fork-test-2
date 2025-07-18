@@ -1,0 +1,95 @@
+name: Daily dnknowhere test - ubuntu-24.04
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 20 * * *" # KST 05:30 (UTC 20:30)
+
+permissions: write-all
+
+env:
+  USER_EMAIL: devops@dnotitia.com
+  USER_NAME: devops-dn
+
+jobs:
+  build_test:
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere'
+    timeout-minutes: 10
+
+    steps:
+      - name: Register test to report service
+        if: github.event_name != 'workflow_dispatch'
+        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        with:
+          title: "dnknowhere - Unit Test & VDPUMockup"
+          subtitle: "(ubuntu 24.04)"
+          github_token: ${{ secrets.GH_TOKEN }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: dnknowhere build and test 
+        uses: dnload/devops-actions/.github/actions/dnknowhere@main
+        with:
+          test_type: "all"
+          is_vdpu_mockup: "true"
+
+      - name: Send slack message
+        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          slack_from: ${{ vars.SLACK_FROM_BOT }}
+          slack_channel: ${{ vars.CI_SHERIFF_SLACK_CHANNEL_NAME }}
+          message: "*dnknowhere - Ubuntu 24.04 Build*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"
+
+  run_test:
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere'
+    needs: build_test
+    strategy:
+      matrix:
+        build-args: ["--build --test --vdpu_mockup"]
+      fail-fast: false
+    timeout-minutes: 15
+
+    steps:
+      - name: Register test to report service
+        if: github.event_name != 'workflow_dispatch'
+        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        with:
+          title: "dnknowhere - UnitTest & VDPUMockup"
+          subtitle: "(ubuntu 24.04)"
+          extra_job_name: ${{ matrix.build-args }}
+          github_token: ${{ secrets.GH_TOKEN }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: dnknowhere build and test 
+        uses: dnload/devops-actions/.github/actions/dnknowhere@main
+        with:
+          test_type: "all"
+          is_vdpu_mockup: "true"
+
+      - name: Send slack message
+        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          slack_from: ${{ vars.SLACK_FROM_BOT }}
+          slack_channel: ${{ vars.CI_SHERIFF_SLACK_CHANNEL_NAME }}
+          message: "*dnknowhere - Ubuntu 24.04 UnitTest & VDPUMockup*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"
