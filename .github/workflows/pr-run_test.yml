@@ -35,9 +35,7 @@ jobs:
           user_pat: ${{ secrets.GH_TOKEN }}
 
       - name: run_test.py
-        run: |
-          cd thirdparty/faiss
-          python3 run_test.py --build --test --vdpu_mockup
+        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
 
   ubuntu-24-04:
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'rerun'))) && !contains(github.event.pull_request.title, 'skip:')
@@ -55,6 +53,4 @@ jobs:
           user_pat: ${{ secrets.GH_TOKEN }}
 
       - name: run_test.py
-        run: |
-          cd thirdparty/faiss
-          python3 run_test.py --build --test --vdpu_mockup
+        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
