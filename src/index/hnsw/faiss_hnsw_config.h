@@ -261,7 +261,7 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             .for_train();
         KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_card_index)
             .description("VDPU card indices to use")
-            .set_default("0")
+            .set_default("") // vdpu_interface can select appopriate vdpu card index automatically
             .for_train();
     }
 
@@ -305,7 +305,7 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
     */
     std::vector<size_t> parseCardIndices() const {
         std::vector<size_t> indices;
-        const std::string& str = vdpu_card_index.value_or("100");
+        const std::string& str = vdpu_card_index.value_or("");
         std::istringstream ss(str);
         std::string token;
         
@@ -330,7 +330,7 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             }
         }
         
-        return indices.empty() ? std::vector<size_t>{100} : indices;
+        return indices;
     }
 };
 
