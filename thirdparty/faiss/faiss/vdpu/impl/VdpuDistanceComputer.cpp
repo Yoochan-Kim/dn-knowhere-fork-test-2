@@ -32,6 +32,9 @@ VdpuDistanceComputer::VdpuDistanceComputer(
 
 void VdpuDistanceComputer::set_query(const float* x) {
     query = x;
+    if (x && index) {
+        query_buffer_.assign(x, x + index->d);
+    }
 }
 
 template <typename FallbackFunc>

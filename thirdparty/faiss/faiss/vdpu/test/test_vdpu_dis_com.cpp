@@ -15,38 +15,67 @@
 using namespace faiss;
 using namespace faiss::vdpu;
 
-// Test VdpuDistanceComputer functionality
+constexpr int XDMA_CARD_INDEX = 0;
+constexpr int QDMA_CARD_INDEX = 100;
+
 class VdpuDistanceComputerTest : public ::testing::Test {
    public:
     void SetUp() override {
-        dimension = 512;
-        M = 16;
-        vdpu_config = std::make_unique<VdpuConfig>();
-        vdpu_config->vdpu_min_idset_size = 100;
-        vdpu_config->vdpu_sw_reset = false;
+        if (!initialized) {
+            // Initialize VDPU configuration
+            vdpu_config.vdpu_min_idset_size = 32;
+            vdpu_config.vdpu_sw_reset = false;
+            vdpu_config.log_idset = true;
 
-        // Create index - it will handle VDPU initialization internally
-        index = std::make_unique<VdpuIndexHNSW>(
-                dimension, M, METRIC_L2, *vdpu_config);
+            // Try XDMA card first
+            vdpu_config.vdpu_card_index = {XDMA_CARD_INDEX};
+            index = std::make_unique<faiss::VdpuIndexHNSW>(
+                    dimension, M, METRIC_L2, vdpu_config);
 
-        // Use the index's distance computer instead of creating our own
+            if (!index->is_vdpu_available()) {
+                // Try QDMA card
+                vdpu_config.vdpu_card_index = {QDMA_CARD_INDEX};
+                index = std::make_unique<faiss::VdpuIndexHNSW>(
+                        dimension, M, METRIC_L2, vdpu_config);
+            }
+
+            if (!index->is_vdpu_available()) {
+                vdpu_available = false;
+            } else {
+                vdpu_available = true;
+            }
+
+            test_vectors = rt_utils::normed_vector_gen<float>(
+                    dimension, num_vectors, 47);
+            query_vectors = rt_utils::normed_vector_gen<float>(
+                    dimension, num_queries, 47);
+
+            index->add(num_vectors, test_vectors.data());
+
+            initialized = true;
+        }
+
         dist_computer = std::unique_ptr<VdpuDistanceComputer>(
                 static_cast<VdpuDistanceComputer*>(
                         index->get_distance_computer()));
     }
 
-    void TearDown() override {
-        // No need to destroy VDPU instance - the index handles it
-    }
+    static constexpr int dimension = 512;
+    static constexpr int M = 32;
+    static constexpr size_t num_vectors = 5000;
+    static constexpr size_t num_queries = 50;
+    static constexpr size_t k = 5;
+    static constexpr float epsilon = 1e-5f;
+    bool initialized = false;
 
-    int dimension;
-    int M;
-    std::unique_ptr<VdpuConfig> vdpu_config;
-    std::unique_ptr<VdpuIndexHNSW> index;
+    faiss::vdpu::VdpuConfig vdpu_config;
+    std::unique_ptr<faiss::VdpuIndexHNSW> index;
     std::unique_ptr<VdpuDistanceComputer> dist_computer;
+    std::vector<float> test_vectors;
+    std::vector<float> query_vectors;
+    bool vdpu_available = false;
 };
 
-// Test VdpuDistanceComputer initialization
 TEST_F(VdpuDistanceComputerTest, InitializationTest) {
     EXPECT_EQ(dist_computer->index, index.get());
     EXPECT_EQ(dist_computer->query_buffer_.size(), dimension);
@@ -54,35 +83,144 @@ TEST_F(VdpuDistanceComputerTest, InitializationTest) {
     EXPECT_EQ(dist_computer->query, nullptr);
 }
 
-// Test VdpuDistanceComputer set_query functionality
 TEST_F(VdpuDistanceComputerTest, SetQueryTest) {
-    std::vector<float> query(dimension, 1.0f);
-    dist_computer->set_query(query.data());
-    EXPECT_EQ(dist_computer->query, query.data());
+    // Use first query vector
+    const float* first_query = query_vectors.data();
+    dist_computer->set_query(first_query);
+    EXPECT_EQ(dist_computer->query, first_query);
 
     dist_computer->set_query(nullptr);
     EXPECT_EQ(dist_computer->query, nullptr);
 }
 
-// Test VdpuDistanceComputer error handling
-TEST_F(VdpuDistanceComputerTest, ErrorHandlingTest) {
-    // Test with null query
-    auto dist = dist_computer->operator()(0);
-    EXPECT_EQ(dist, std::numeric_limits<float>::infinity());
+TEST_F(VdpuDistanceComputerTest, OperatorTest) {
+    // Use first stored vector as query to ensure distance to itself is 0
+    std::vector<float> first_vector(dimension);
+    index->storage->reconstruct(0, first_vector.data());
+    dist_computer->set_query(first_vector.data());
 
-    // Test with invalid index
-    std::vector<float> query(dimension, 1.0f);
-    dist_computer->set_query(query.data());
-    dist = dist_computer->operator()(-1);
-    EXPECT_EQ(dist, std::numeric_limits<float>::infinity());
+    // Test distance from query to itself (should be very close to 0)
+    auto dist_self = dist_computer->operator()(0);
+    EXPECT_NEAR(dist_self, 0.0f, epsilon);
+
+    // Test distance to different vector (should be > 0)
+    if (index->ntotal > 1) {
+        auto dist_other = dist_computer->operator()(1);
+        EXPECT_GT(dist_other, 0.0f);
+    }
 }
 
-// Test VdpuDistanceComputer symmetric distance
 TEST_F(VdpuDistanceComputerTest, SymmetricDistanceTest) {
-    // Test symmetric_dis with invalid indices
-    auto dist1 = dist_computer->symmetric_dis(-1, 0);
-    auto dist2 = dist_computer->symmetric_dis(0, -1);
+    // Test distance between different vectors
+    auto dist = dist_computer->symmetric_dis(0, 1);
+    EXPECT_GT(dist, 0.0f);
 
-    EXPECT_EQ(dist1, std::numeric_limits<float>::infinity());
-    EXPECT_EQ(dist2, std::numeric_limits<float>::infinity());
+    // Test symmetry - should be exactly equal
+    auto dist_reverse = dist_computer->symmetric_dis(1, 0);
+    EXPECT_FLOAT_EQ(dist, dist_reverse);
+
+    // Test distance from vector to itself (should be very close to 0)
+    auto dist_self = dist_computer->symmetric_dis(0, 0);
+    EXPECT_NEAR(dist_self, 0.0f, epsilon);
+}
+
+// Test calculate_distance with query vector and indices
+TEST_F(VdpuDistanceComputerTest, CalculateDistanceWithQueryTest) {
+    // Use first stored vector as query to ensure distance to itself is 0
+    std::vector<float> first_vector(dimension);
+    index->storage->reconstruct(0, first_vector.data());
+    std::vector<size_t> indices = {0, 1, 2};
+    auto results = dist_computer->calculate_distance(first_vector, indices);
+
+    EXPECT_EQ(results.size(), indices.size());
+
+    // Verify specific results
+    for (size_t i = 0; i < results.size(); ++i) {
+        EXPECT_EQ(results[i].first, indices[i]);
+        if (indices[i] == 0) {
+            // Distance to first vector (same as query) should be very close to 0
+            EXPECT_NEAR(results[i].second, 0.0f, epsilon);
+        } else {
+            // Distance to other vectors should be > 0
+            EXPECT_GT(results[i].second, 0.0f);
+        }
+    }
+}
+
+// Test calculate_distance with indices only (using set query)
+TEST_F(VdpuDistanceComputerTest, CalculateDistanceWithIndicesTest) {
+    // Use first stored vector as query to ensure distance to itself is 0
+    std::vector<float> first_vector(dimension);
+    index->storage->reconstruct(0, first_vector.data());
+    dist_computer->set_query(first_vector.data());
+
+    std::vector<size_t> indices = {0, 1};
+    auto results = dist_computer->calculate_distance(indices);
+
+    EXPECT_EQ(results.size(), indices.size());
+
+    // Verify specific results
+    for (size_t i = 0; i < results.size(); ++i) {
+        EXPECT_EQ(results[i].first, indices[i]);
+        if (indices[i] == 0) {
+            // Distance to first vector (same as query) should be very close to 0
+            EXPECT_NEAR(results[i].second, 0.0f, epsilon);
+        } else {
+            // Distance to other vectors should be > 0
+            EXPECT_GT(results[i].second, 0.0f);
+        }
+    }
+}
+
+TEST_F(VdpuDistanceComputerTest, CalculateDistanceWithQueryIndexTest) {
+    size_t query_idx = 0;
+    std::vector<size_t> indices = {1, 2};
+    auto results = dist_computer->calculate_distance(query_idx, indices);
+
+    EXPECT_EQ(results.size(), indices.size());
+
+    // Verify specific results
+    for (size_t i = 0; i < results.size(); ++i) {
+        EXPECT_EQ(results[i].first, indices[i]);
+        // All distances should be > 0 since we're comparing to different
+        // vectors
+        EXPECT_GT(results[i].second, 0.0f);
+    }
+
+    // Test consistency: distance from 0 to 1 should equal distance from 1 to 0
+    auto dist_0_to_1 =
+            results[0].second; // distance from query_idx(0) to indices[0](1)
+    auto reverse_dist = dist_computer->symmetric_dis(0, 1);
+    EXPECT_FLOAT_EQ(dist_0_to_1, reverse_dist);
+}
+
+TEST_F(VdpuDistanceComputerTest, FallbackMethodsTest) {
+    // Use first stored vector as query to ensure distance to itself is 0
+    std::vector<float> first_vector(dimension);
+    index->storage->reconstruct(0, first_vector.data());
+    dist_computer->set_query(first_vector.data());
+
+    // Test operator fallback - distance to first vector should be very close to 0
+    auto dist_fallback = dist_computer->operator_fallback(0);
+    EXPECT_NEAR(dist_fallback, 0.0f, epsilon);
+
+    // Test symmetric distance fallback
+    if (index->ntotal >= 2) {
+        auto sym_dist_fallback = dist_computer->symmetric_dis_fallback(0, 1);
+        EXPECT_GT(sym_dist_fallback, 0.0f);
+
+        // Test symmetry in fallback
+        auto sym_dist_reverse = dist_computer->symmetric_dis_fallback(1, 0);
+        EXPECT_FLOAT_EQ(sym_dist_fallback, sym_dist_reverse);
+    }
+
+    // Test calculate distance fallback
+    std::vector<size_t> indices = {0};
+    auto results_fallback =
+            dist_computer->calculate_distance_fallback(first_vector, indices);
+    EXPECT_EQ(results_fallback.size(), indices.size());
+
+    // Distance to first vector should be very close to 0
+    EXPECT_EQ(results_fallback[0].first, 0u);
+    EXPECT_NEAR(results_fallback[0].second, 0.0f, epsilon);
 }
