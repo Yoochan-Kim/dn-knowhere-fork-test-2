@@ -46,15 +46,15 @@ class VdpuIndexHnswSearchRecallTest : public ::testing::TestWithParam<std::tuple
                 vdpu_available = true;
             }
 
-            // Create training vectors
-            train_vectors = rt_utils::normed_vector_gen<float>(
+            // Create test vectors
+            test_vectors = rt_utils::normed_vector_gen<float>(
                     dimension, num_vectors, 47);
 
             // Create query vectors
             query_vectors = rt_utils::normed_vector_gen<float>(
                     dimension, num_queries, 47);
 
-            index->add(num_vectors, train_vectors.data());
+            index->add(num_vectors, test_vectors.data());
 
             // Calculate ground truth results
 
@@ -84,7 +84,7 @@ class VdpuIndexHnswSearchRecallTest : public ::testing::TestWithParam<std::tuple
             std::vector<faiss::idx_t>& gt_labels,
             std::vector<float>& gt_distances) {
         faiss::IndexFlatL2 ground_truth_index(dimension);
-        ground_truth_index.add(num_vectors, train_vectors.data());
+        ground_truth_index.add(num_vectors, test_vectors.data());
 
         gt_labels.resize(k * num_queries_param);
         gt_distances.resize(k * num_queries_param);
@@ -139,14 +139,14 @@ class VdpuIndexHnswSearchRecallTest : public ::testing::TestWithParam<std::tuple
 
     static constexpr int dimension = 512;
     static constexpr int M = 32;
-    static constexpr size_t num_vectors = 1000;
-    static constexpr size_t num_queries = 10;
+    static constexpr size_t num_vectors = 5000;
+    static constexpr size_t num_queries = 50;
     static constexpr size_t k = 5;
     bool initialized = false;
 
     faiss::vdpu::VdpuConfig vdpu_config;
     std::unique_ptr<faiss::VdpuIndexHNSW> index;
-    std::vector<float> train_vectors;
+    std::vector<float> test_vectors;
     std::vector<float> query_vectors;
     bool vdpu_available = false;
 
