@@ -1417,7 +1417,7 @@ Index* read_index(IOReader* f, int io_flags) {
             // Add all vectors in the storage to vdpu memory if available
             if (idx_vdpu_hnsw->is_vdpu_available() && dynamic_cast<IndexFlat*>(idxhnsw->storage)) {
                 auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);
-                idx_vdpu_hnsw->add_vectors_to_vdpu_mem(storage->ntotal, storage->get_xb(), idx_vdpu_hnsw->ntotal);
+                idx_vdpu_hnsw->add_vectors_to_vdpu_mem(storage->ntotal, storage->get_xb(), 0);
             }
         }
         idx = idxhnsw;
