@@ -32,7 +32,7 @@ VdpuDistanceComputer::VdpuDistanceComputer(
 
 void VdpuDistanceComputer::set_query(const float* x) {
     query = x;
-    if (x && index) {
+    if (x != nullptr && index != nullptr) {
         query_buffer_.assign(x, x + index->d);
     }
 }
@@ -62,7 +62,7 @@ float VdpuDistanceComputer::calculate_vdpu_distance(
 }
 
 float VdpuDistanceComputer::operator()(idx_t i) {
-    if (!vdpu || !index || i < 0 || !query) {
+    if (vdpu == nullptr || index == nullptr || i < 0 || query == nullptr) {
         return std::numeric_limits<float>::infinity();
     }
 
@@ -81,7 +81,7 @@ float VdpuDistanceComputer::operator_fallback(idx_t i) {
 }
 
 float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
-    if (!vdpu || !index || i < 0 || j < 0) {
+    if (vdpu == nullptr || index == nullptr || i < 0 || j < 0) {
         return std::numeric_limits<float>::infinity();
     }
 
