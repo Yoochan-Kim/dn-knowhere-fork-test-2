@@ -24,15 +24,23 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         vdpu::VdpuConfig config)
         : IndexHNSW(new IndexFlat(d, metric), M), vdpu_config(config) {
     own_fields = true; // We own the storage
-    init_vdpu_engine();
-
-    vdpu_distance_computer_ =
-            std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
+    init();
 }
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
     if (vdpu_) {
         vdpu_->destroyInstance();
+    }
+}
+
+void VdpuIndexHNSW::init() {
+    if (is_vdpu_initialized_) {
+        return; // VDPU already initialized
+    } else {
+        init_vdpu_engine();
+        vdpu_distance_computer_ =
+            std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
+        is_vdpu_initialized_ = true;
     }
 }
 

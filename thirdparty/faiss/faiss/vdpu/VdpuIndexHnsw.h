@@ -33,6 +33,8 @@ class VdpuIndexHNSW : public IndexHNSW {
         MetricType metric,
         vdpu::VdpuConfig config);
 
+    void init();
+
     ~VdpuIndexHNSW() override;
 
     void add(idx_t n, const float* x) override;
@@ -54,13 +56,15 @@ class VdpuIndexHNSW : public IndexHNSW {
     void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx);
     vdpu::VdpuConfig vdpu_config;
 
-    void init_vdpu_engine();
-
    private:
     ::vdpu::IVDPU* vdpu_{nullptr};      /// VDPU interface (non-owning pointer)
 
+    bool is_vdpu_initialized_{false}; /// VDPU initialization status
+
     std::unique_ptr<vdpu::VdpuDistanceComputer> vdpu_distance_computer_{
             nullptr};
+
+    void init_vdpu_engine();
 
     std::vector<std::vector<std::pair<size_t, float>>> hnsw_search_multi_query(
             const std::vector<std::vector<std::vector<float>>>& queries,
