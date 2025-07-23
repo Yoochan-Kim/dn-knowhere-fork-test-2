@@ -36,12 +36,11 @@ VdpuIndexHNSW::~VdpuIndexHNSW() {
 void VdpuIndexHNSW::init() {
     if (is_vdpu_initialized_) {
         return; // VDPU already initialized
-    } else {
-        init_vdpu_engine();
-        vdpu_distance_computer_ =
-            std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
-        is_vdpu_initialized_ = true;
     }
+    init_vdpu_engine();
+    vdpu_distance_computer_ =
+        std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
+    is_vdpu_initialized_ = true;
 }
 
 void VdpuIndexHNSW::init_vdpu_engine() {
