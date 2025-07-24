@@ -33,7 +33,7 @@ class VdpuIndexHNSW : public IndexHNSW {
         MetricType metric,
         vdpu::VdpuConfig config);
 
-    void init();
+    void init_vdpu();
 
     ~VdpuIndexHNSW() override;
 
@@ -58,8 +58,6 @@ class VdpuIndexHNSW : public IndexHNSW {
 
    private:
     ::vdpu::IVDPU* vdpu_{nullptr};      /// VDPU interface (non-owning pointer)
-
-    bool is_vdpu_initialized_{false}; /// VDPU initialization status
 
     std::unique_ptr<vdpu::VdpuDistanceComputer> vdpu_distance_computer_{
             nullptr};

@@ -1413,7 +1413,7 @@ Index* read_index(IOReader* f, int io_flags) {
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
             READVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
-            idx_vdpu_hnsw->init();
+            idx_vdpu_hnsw->init_vdpu();
             // Add all vectors in the storage to vdpu memory if available
             if (idx_vdpu_hnsw->is_vdpu_available() && dynamic_cast<IndexFlat*>(idxhnsw->storage)) {
                 auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);

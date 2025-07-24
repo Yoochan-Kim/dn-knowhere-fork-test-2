@@ -24,7 +24,7 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         vdpu::VdpuConfig config)
         : IndexHNSW(new IndexFlat(d, metric), M), vdpu_config(config) {
     own_fields = true; // We own the storage
-    init();
+    init_vdpu();
 }
 
 VdpuIndexHNSW::~VdpuIndexHNSW() {
@@ -33,14 +33,16 @@ VdpuIndexHNSW::~VdpuIndexHNSW() {
     }
 }
 
-void VdpuIndexHNSW::init() {
-    if (is_vdpu_initialized_) {
-        return; // VDPU already initialized
-    }
+// Initialize VDPU engine and distance computer
+// This method is separated from the constructor because in deserialization, constructor with no arguments is called first,
+// and then init_vdpu() is called to set up the VDPU engine.
+void VdpuIndexHNSW::init_vdpu() {
+    FAISS_THROW_IF_MSG(
+        is_vdpu_available(),
+        "VDPU already initialized");
     init_vdpu_engine();
     vdpu_distance_computer_ =
         std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
-    is_vdpu_initialized_ = true;
 }
 
 void VdpuIndexHNSW::init_vdpu_engine() {
