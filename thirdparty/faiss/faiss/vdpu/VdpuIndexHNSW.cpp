@@ -34,15 +34,14 @@ VdpuIndexHNSW::~VdpuIndexHNSW() {
 }
 
 // Initialize VDPU engine and distance computer
-// This method is separated from the constructor because in deserialization, constructor with no arguments is called first,
-// and then init_vdpu() is called to set up the VDPU engine.
+// This method is separated from the constructor because in deserialization,
+// constructor with no arguments is called first, and then init_vdpu() is called
+// to set up the VDPU engine.
 void VdpuIndexHNSW::init_vdpu() {
-    FAISS_THROW_IF_MSG(
-        is_vdpu_available(),
-        "VDPU already initialized");
+    FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
     init_vdpu_engine();
     vdpu_distance_computer_ =
-        std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
+            std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
 }
 
 void VdpuIndexHNSW::init_vdpu_engine() {

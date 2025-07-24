@@ -16,7 +16,8 @@ using namespace faiss;
 constexpr int XDMA_CARD_INDEX = 0;
 constexpr int QDMA_CARD_INDEX = 100;
 
-class VdpuIndexHnswSearchRecallTest : public ::testing::TestWithParam<std::tuple<bool, bool, int>> {
+class VdpuIndexHnswSearchRecallTest
+        : public ::testing::TestWithParam<std::tuple<bool, bool, int>> {
    protected:
     void SetUp() override {
         if (!initialized) {
@@ -165,7 +166,7 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
     std::vector<float> result_distances;
 
     auto [use_all_candidates, use_min_index, min_count] = GetParam();
-    
+
     SearchParametersVdpu search_params;
     search_params.use_all_candidates_for_search = use_all_candidates;
     search_params.use_minimum_index_of_neighbors = use_min_index;
@@ -192,10 +193,11 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
 
     test_recall /= num_queries;
 
-    EXPECT_GE(test_recall, 0.95f) << "Test recall: " << test_recall 
-        << " (use_all_candidates=" << use_all_candidates
-        << ", use_min_index=" << use_min_index 
-        << ", min_count=" << min_count << ")";
+    EXPECT_GE(test_recall, 0.95f)
+            << "Test recall: " << test_recall
+            << " (use_all_candidates=" << use_all_candidates
+            << ", use_min_index=" << use_min_index
+            << ", min_count=" << min_count << ")";
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -203,7 +205,5 @@ INSTANTIATE_TEST_SUITE_P(
         VdpuIndexHnswSearchRecallTest,
         ::testing::Values(
                 std::make_tuple(false, false, 1000),
-                std::make_tuple(true, false, 1000), 
-                std::make_tuple(false, true, 1000)
-        )
-);
+                std::make_tuple(true, false, 1000),
+                std::make_tuple(false, true, 1000)));
