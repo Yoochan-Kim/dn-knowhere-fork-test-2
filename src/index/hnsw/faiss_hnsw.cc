@@ -54,7 +54,7 @@
 #include "knowhere/range_util.h"
 #include "knowhere/utils.h"
 
-#include "faiss/vdpu/VdpuIndexHnsw.h"
+#include "faiss/vdpu/VdpuIndexHNSW.h"
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
 #include "knowhere/prometheus_client.h"

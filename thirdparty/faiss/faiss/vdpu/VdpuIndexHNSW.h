@@ -1,5 +1,5 @@
 /**
- * @file VdpuIndexHnsw.h
+ * @file VdpuIndexHNSW.h
  * @brief VDPU-accelerated HNSW index
  *
  * Provides VDPU acceleration while maintaining full compatibility with existing
@@ -25,13 +25,13 @@ struct SearchParametersVdpu : SearchParametersHNSW {
 
 class VdpuIndexHNSW : public IndexHNSW {
    public:
-    VdpuIndexHNSW() {};
+    VdpuIndexHNSW(){};
 
     explicit VdpuIndexHNSW(
-        int d,
-        int M,
-        MetricType metric,
-        vdpu::VdpuConfig config);
+            int d,
+            int M,
+            MetricType metric,
+            vdpu::VdpuConfig config);
 
     void init_vdpu();
 
@@ -57,7 +57,7 @@ class VdpuIndexHNSW : public IndexHNSW {
     vdpu::VdpuConfig vdpu_config;
 
    private:
-    ::vdpu::IVDPU* vdpu_{nullptr};      /// VDPU interface (non-owning pointer)
+    ::vdpu::IVDPU* vdpu_{nullptr}; /// VDPU interface (non-owning pointer)
 
     std::unique_ptr<vdpu::VdpuDistanceComputer> vdpu_distance_computer_{
             nullptr};

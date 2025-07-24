@@ -3,7 +3,7 @@
  * @brief Unit tests for VDPU HNSW implementation
  */
 #include <faiss/vdpu/VdpuConfig.h>
-#include <faiss/vdpu/VdpuIndexHnsw.h>
+#include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <gtest/gtest.h>
 #include <rt_utils/test_util.h>
@@ -138,7 +138,7 @@ TEST_F(VdpuDistanceComputerTest, CalculateDistanceWithQueryTest) {
     for (size_t i = 0; i < results.size(); ++i) {
         EXPECT_EQ(results[i].first, indices[i]);
         if (indices[i] == 0) {
-            // Distance to first vector (same as query) should be very close to 0
+            // Distance to first vector (same as query) should be very close
             EXPECT_NEAR(results[i].second, 0.0f, epsilon);
         } else {
             // Distance to other vectors should be > 0
@@ -163,7 +163,7 @@ TEST_F(VdpuDistanceComputerTest, CalculateDistanceWithIndicesTest) {
     for (size_t i = 0; i < results.size(); ++i) {
         EXPECT_EQ(results[i].first, indices[i]);
         if (indices[i] == 0) {
-            // Distance to first vector (same as query) should be very close to 0
+            // Distance to first vector (same as query) should be very close
             EXPECT_NEAR(results[i].second, 0.0f, epsilon);
         } else {
             // Distance to other vectors should be > 0
@@ -200,7 +200,7 @@ TEST_F(VdpuDistanceComputerTest, FallbackMethodsTest) {
     index->storage->reconstruct(0, first_vector.data());
     dist_computer->set_query(first_vector.data());
 
-    // Test operator fallback - distance to first vector should be very close to 0
+    // Test operator fallback - distance to first vector should be very close
     auto dist_fallback = dist_computer->operator_fallback(0);
     EXPECT_NEAR(dist_fallback, 0.0f, epsilon);
 

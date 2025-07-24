@@ -1,7 +1,7 @@
 #include <faiss/IndexFlat.h>
 #include <faiss/impl/FaissAssert.h>
 #include <faiss/impl/ResultHandler.h>
-#include <faiss/vdpu/VdpuIndexHnsw.h>
+#include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
 
@@ -86,8 +86,7 @@ void VdpuIndexHNSW::init_vdpu_engine() {
                 vdpu_config.vdpu_min_idset_size)) {
         std::cout
                 << "[DEBUG][Warning] Invalid VDPU configuration: min_idset_size("
-                << vdpu_config.vdpu_min_idset_size << ") is not valid"
-                << "\n";
+                << vdpu_config.vdpu_min_idset_size << ") is not valid" << "\n";
         return;
     }
 
@@ -203,7 +202,8 @@ void VdpuIndexHNSW::search(
 
     auto start_time = std::chrono::high_resolution_clock::now();
     auto result = hnsw_search_multi_query(queries, search_parameter);
-    // Copy results to faiss interface arrays for compatibility between faiss and vdpu
+    // Copy results to faiss interface arrays for compatibility between faiss
+    // and vdpu
     for (size_t i = 0; i < n; ++i) {
         for (size_t j = 0; j < k; ++j) {
             distances[i * k + j] = result[i][j].second;
@@ -216,7 +216,6 @@ void VdpuIndexHNSW::search(
                          end_time - start_time)
                          .count()
               << "ms\n search result size: " << result.size() << "\n";
-
 }
 
 void VdpuIndexHNSW::reset() {

@@ -1,6 +1,6 @@
 #include <faiss/IndexFlat.h>
 #include <faiss/vdpu/VdpuConfig.h>
-#include <faiss/vdpu/VdpuIndexHnsw.h>
+#include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <gtest/gtest.h>
 #include <rt_utils/utils.h>
 #include <algorithm>

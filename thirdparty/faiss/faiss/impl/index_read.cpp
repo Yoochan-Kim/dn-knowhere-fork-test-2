@@ -62,7 +62,7 @@
 #include <faiss/IndexBinaryHash.h>
 #include <faiss/IndexBinaryIVF.h>
 
-#include <faiss/vdpu/VdpuIndexHnsw.h>
+#include <faiss/vdpu/VdpuIndexHNSW.h>
 
 // mmap-ing and viewing facilities
 #include <faiss/impl/maybe_owned_vector.h>

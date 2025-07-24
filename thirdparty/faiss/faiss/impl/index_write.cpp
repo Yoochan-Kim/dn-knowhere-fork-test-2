@@ -61,7 +61,7 @@
 #include <faiss/IndexBinaryHash.h>
 #include <faiss/IndexBinaryIVF.h>
 
-#include <faiss/vdpu/VdpuIndexHnsw.h>
+#include <faiss/vdpu/VdpuIndexHNSW.h>
 
 /*************************************************************
  * The I/O format is the content of the class. For objects that are
