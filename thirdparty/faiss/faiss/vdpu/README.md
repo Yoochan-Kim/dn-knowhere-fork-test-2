@@ -1,57 +1,72 @@
 # VDPU (Vector Distance Processing Unit) for Faiss
 
-VDPU is an extension module that provides hardware acceleration for the Faiss library. This module accelerates the HNSW (Hierarchical Navigable Small World) algorithm through VDPU hardware.
+VDPU is a custom hardware acceleration extension module for the Faiss library. This module accelerates the HNSW (Hierarchical Navigable Small World) algorithm through VDPU hardware.
 
 ## Code Structure
 
 ```
 faiss/vdpu/
 ├── impl/                      # Core implementation directory
-│   ├── VdpuHNSW.h            # HNSW algorithm with VDPU acceleration
-│   └── VdpuHNSW.cpp          # Implementation of VDPU-accelerated HNSW
+│   ├── VdpuDistanceComputer.h            # VDPU-accelerated distance computer interface
+│   └── VdpuDistanceComputer.cpp          # VDPU-accelerated distance computer implementation
 ├── test/                      # Test directory
-│   ├── test_vdpu_hnsw.cpp    # Unit tests for core VDPU HNSW functionality
-│   └── test_vdpu_index_hnsw.cpp # Integration tests for VDPU Index
+│   ├── test_vdpu_dis_com.cpp    # Unit tests for VDPU distance computer
+│   ├── test_vdpu_index_hnsw.cpp # Integration tests for VDPU Index
+│   └── CMakeLists.txt           # Test build configuration
+├── script/                     # Script directory
+│   └── code_format_correction.sh # Code format correction script
 ├── VdpuConfig.h              # VDPU hardware configuration and parameters
-├── VdpuIndexHnsw.h           # Faiss-compatible VDPU HNSW Index interface
-└── VdpuIndexHnsw.cpp         # Implementation of VDPU HNSW Index
+├── VdpuIndexHNSW.h           # Faiss-compatible VDPU HNSW Index interface
+├── VdpuIndexHNSW.cpp         # VDPU HNSW Index implementation
+├── CMakeLists.txt            # VDPU module build configuration
+└── .clang_format             # Code formatting configuration
 ```
 
 ### Key Components
 
 1. **Core Implementation (`impl/`)**
-   - `VdpuHNSW`: Core implementation of HNSW algorithm with VDPU acceleration
+   - `VdpuDistanceComputer`: Distance computer using VDPU hardware
      * Vector distance computation using VDPU hardware
      * VDPU memory management and data transfer
      * Hardware status monitoring and error handling
      * Direct interaction with VDPU driver
+     * CPU fallback mechanism
 
-2. **Index Interface (`VdpuIndexHnsw`)**
-   - High-level interface compatible with Faiss IndexHNSW
+2. **Index Interface (`VdpuIndexHNSW`)**
+   - High-level interface fully compatible with existing Faiss IndexHNSW
    - Manages index lifecycle and vector operations
    - Handles automatic fallback to CPU when VDPU is unavailable
    - Provides configuration and monitoring interfaces
+   - Supports multi-query search
 
 3. **Configuration (`VdpuConfig`)**
    - Hardware configuration parameters
-     * VDPU card selection and management
-     * Memory allocation settings
-     * Performance tuning parameters
+     * VDPU card selection and management (`vdpu_card_index`)
+     * ID set size limits (`vdpu_idset_limit`)
+     * Minimum ID set size (`vdpu_min_idset_size`)
    - Runtime behavior control
-     * Minimum dataset size for VDPU acceleration
-     * Logging and debugging options
+     * Software reset option (`vdpu_sw_reset`)
+     * Logging and debugging options (`log_idset`)
+     * Work condition validation (`check_vdpu_work_condition`)
 
 4. **Test Suite (`test/`)**
-   - Unit Tests (`test_vdpu_hnsw.cpp`)
-     * VDPU hardware interaction
+   - Unit Tests (`test_vdpu_dis_com.cpp`)
+     * VDPU distance computer initialization
      * Memory management
      * Vector operations
      * Error handling
+     * Fallback mechanisms
    - Integration Tests (`test_vdpu_index_hnsw.cpp`)
      * Index creation and initialization
      * Vector addition and management
      * Configuration changes
      * Hardware fallback scenarios
+     * Search accuracy validation
+
+5. **Build System**
+   - `CMakeLists.txt`: VDPU module build configuration
+   - Separate CMakeLists.txt for tests
+   - Source and header passing to parent scope
 
 ## Build Instructions
 
@@ -59,6 +74,7 @@ faiss/vdpu/
 - Permission to access VDPU driver and runtime library
 - CMake 3.10 or higher
 - C++17 compliant compiler
+- VDPU hardware (XDMA or QDMA card)
 
 ### Build Steps
 1. Navigate to faiss directory
@@ -66,7 +82,7 @@ faiss/vdpu/
 cd dnknowhere/thirdparty/faiss
 ```
 
-2. Clean and build (all in one step)
+2. Build all in one step
 ```bash
 python run_test.py --build
 ```
@@ -98,17 +114,23 @@ python run_test.py --clean
 ```
 
 ### Test Categories
-1. **VdpuHNSW Tests** (`test_vdpu_hnsw`)
+1. **VdpuDistanceComputer Tests** (`test_vdpu_dis_com`)
    - VDPU initialization
    - Memory management
    - Basic operation verification
+   - Distance calculation accuracy
+   - Fallback mechanisms
 
 2. **VdpuIndexHNSW Tests** (`test_vdpu_index_hnsw`)
    - Index initialization
    - Configuration management
    - Vector addition
+   - Search accuracy and recall
+   - Multi-query search
 
 ### Important Notes
 - Verify VDPU device recognition before running tests
 - Ensure sufficient system memory (minimum 4GB recommended)
 - Some tests may be skipped in environments without VDPU cards
+- Supports XDMA cards (index 0) or QDMA cards (index 100)
+- Hardware acceleration condition: `vdpu_min_idset_size <= idset_size <= vdpu_idset_limit`
