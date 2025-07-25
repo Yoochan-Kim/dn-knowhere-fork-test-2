@@ -11,16 +11,19 @@
 #include <faiss/IndexHNSW.h>
 #include <faiss/vdpu/VdpuConfig.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
+#include <index/hnsw/impl/IndexHNSWWrapper.h>
 
 namespace faiss {
 
 struct DistanceComputer;
 
-struct SearchParametersVdpu : SearchParametersHNSW {
+struct SearchParametersVdpu : knowhere::SearchParametersHNSWWrapper {
     size_t k = 1;
     bool use_all_candidates_for_search = false;
     bool use_minimum_index_of_neighbors = false;
     size_t minimum_count = 1000;
+
+    ~SearchParametersVdpu() {}
 };
 
 class VdpuIndexHNSW : public IndexHNSW {

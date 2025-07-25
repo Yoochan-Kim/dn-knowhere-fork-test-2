@@ -37,6 +37,7 @@
 #include "index/hnsw/impl/DummyVisitor.h"
 #include "index/hnsw/impl/FederVisitor.h"
 #include "index/hnsw/impl/IndexBruteForceWrapper.h"
+#include "index/hnsw/impl/IndexBruteForceVdpuWrapper.h"
 #include "index/hnsw/impl/IndexConditionalWrapper.h"
 #include "index/hnsw/impl/IndexHNSWWrapper.h"
 #include "index/hnsw/impl/IndexWrapperCosine.h"
@@ -2790,11 +2791,10 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         auto train_index = [&](const float* data, const int i, const int64_t rows) {
             std::unique_ptr<faiss::IndexHNSW> hnsw_index;
             if (is_cosine) {
+                // TODO(yc): support cosine metric
                 hnsw_index = std::make_unique<faiss::IndexHNSWFlatCosine>(dim, hnsw_cfg.M.value());
-                // TODO(yc): how can we process cosine index?
             } else {
                 hnsw_index = std::make_unique<faiss::VdpuIndexHNSW>(dim, hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
-                // TODO(yc): hnsw_cfg.VdpuConfig is passed to VdpuIndexHNSW constructor.
             }
 
             hnsw_index->hnsw.efConstruction = hnsw_cfg.efConstruction.value();
@@ -2884,6 +2884,7 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
 
         return Status::success;
     }
+    
     expected<DataSetPtr>
     Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
         if (this->indexes.empty()) {
@@ -2902,75 +2903,69 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         const auto rows = dataset->GetRows();
         const auto* data = dataset->GetTensor();
 
-        const auto hnsw_cfg = static_cast<const FaissHnswConfig&>(*cfg);
+        auto hnsw_cfg = static_cast<const FaissVdpuHnswConfig&>(*cfg);
         const auto k = hnsw_cfg.k.value();
         auto index_id = getIndexToSearchByScalarInfo(hnsw_cfg, bitset);
         if (index_id < 0) {
             return expected<DataSetPtr>::Err(Status::invalid_args, "partition key value not correctly set");
         }
 
-        // TODO(yoochan.kim): feder::hnsw is a tracing system for debugging, visualization, and analysis in search method.
-        // TODO(yoochan.kim): we can add this code here or somewhere after we implement the logic using feder::hnsw in our vdpu hnsw index.
+        // NOTE(yoochan.kim): feder::hnsw is a tracing system for debugging, visualization, and analysis in search method.
+        feder::hnsw::FederResultUniq feder_result;
+        if (hnsw_cfg.trace_visit.value()) {
+            if (rows != 1) {
+                return expected<DataSetPtr>::Err(Status::invalid_args, "a single query vector is required");
+            }
+            feder_result = std::make_unique<feder::hnsw::FederResult>();
+        }
 
-        // feder::hnsw::FederResultUniq feder_result;
-        // if (hnsw_cfg.trace_visit.value()) {
-        //     if (rows != 1) {
-        //         return expected<DataSetPtr>::Err(Status::invalid_args, "a single query vector is required");
-        //     }
-        //     feder_result = std::make_unique<feder::hnsw::FederResult>();
-        // }
-
-
-        // TODO(yoochan.kim): BF search logic will be placed in vdpu index.
         // check for brute-force search
-        // auto whether_bf_search = WhetherPerformBruteForceSearch(indexes[index_id].get(), hnsw_cfg, bitset);
+        // NOTE(yoochan.kim): Do we need to implement a custom "WhetherPerformBruteForceSearch" function for VDPU?
+        auto whether_bf_search = WhetherPerformBruteForceSearch(indexes[index_id].get(), hnsw_cfg, bitset);
 
-        // if (!whether_bf_search.has_value()) {
-        //     return expected<DataSetPtr>::Err(Status::invalid_args, "k parameter is missing");
-        // }
+        if (!whether_bf_search.has_value()) {
+            return expected<DataSetPtr>::Err(Status::invalid_args, "k parameter is missing");
+        }
 
-        // whether a user wants a refine
-        const bool whether_to_enable_refine = hnsw_cfg.refine_k.has_value();
+        std::unique_ptr<faiss::Index> bf_index_wrapper = nullptr;
+        faiss::Index* bf_index_wrapper_ptr = nullptr;
+        const bool is_cosine = IsMetricType(hnsw_cfg.metric_type.value(), metric::COSINE);
 
+        if (whether_bf_search.value_or(false)) {
+            // prepare brute-force search
+            // original code is in src/index/hnsw/impl/indexConditinalWrapper.cc
+            faiss::IndexHNSW* const index_hnsw = dynamic_cast<faiss::IndexHNSW*>(indexes[index_id].get());
+            // TODO(yoochan.kim): Currently, the logic for handling cosine is not implemented, so it's branched conditionally.
+            if(is_cosine) {
+                bf_index_wrapper = std::make_unique<knowhere::IndexBruteForceWrapper>(index_hnsw);
+            } else {
+                bf_index_wrapper = std::make_unique<knowhere::IndexBruteForceVdpuWrapper>(index_hnsw, hnsw_cfg.getVdpuConfig());
+            }
+            if (bf_index_wrapper == nullptr) {
+                return expected<DataSetPtr>::Err(Status::faiss_inner_error, "failed to create brute-force index wrapper");
+            }
+            bf_index_wrapper_ptr = bf_index_wrapper.get(); // yc: do we need to use smart pointer here? (faiss style - raw pointer)
+        }
 
-        // TODO(yoochan.kim): this part is for knowhere implementation, not for faiss.
-        // auto [index_wrapper, is_refined] = create_conditional_hnsw_wrapper(
-        //     indexes[index_id].get(), hnsw_cfg, whether_bf_search.value_or(false), whether_to_enable_refine);
+        // set up search parameters
+        // TODO(yoochan.kim): Currently, the logic for handling cosine is not implemented, so it's branched conditionally.
+        std::unique_ptr<knowhere::SearchParametersHNSWWrapper> hnsw_search_params;
 
-        // if (index_wrapper == nullptr) {
-        //     return expected<DataSetPtr>::Err(Status::invalid_args, "an input index seems to be unrelated to HNSW");
-        // }
-
-        // set up a bf wrapper as fallback
-        // std::unique_ptr<faiss::Index> bf_index_wrapper = nullptr;
-        // faiss::Index* bf_index_wrapper_ptr = nullptr;
-        // if (!whether_bf_search.value_or(false)) {
-        //     std::tie(bf_index_wrapper, is_refined) =
-        //         create_conditional_hnsw_wrapper(indexes[index_id].get(), hnsw_cfg, true, whether_to_enable_refine);
-        //     if (bf_index_wrapper == nullptr) {
-        //         return expected<DataSetPtr>::Err(Status::invalid_args, "an input index seems to be unrelated to HNSW");
-        //     }
-        //     bf_index_wrapper_ptr = bf_index_wrapper.get();
-        // }
-
-        // faiss::Index* index_wrapper_ptr = index_wrapper.get();
-
-        // set up faiss search parameters
-        // knowhere::SearchParametersHNSWWrapper hnsw_search_params;
-        // if (hnsw_cfg.ef.has_value()) {
-        //     hnsw_search_params.efSearch = hnsw_cfg.ef.value();
-        // }
+        if(is_cosine) {
+            hnsw_search_params = std::make_unique<knowhere::SearchParametersHNSWWrapper>();
+        } else {
+            hnsw_search_params = std::make_unique<faiss::SearchParametersVdpu>();
+        }
 
         // do not collect HNSW stats
-        // hnsw_search_params.hnsw_stats = nullptr;
+        hnsw_search_params->hnsw_stats = nullptr;
         // set up feder
-        // hnsw_search_params.feder = feder_result.get();
+        hnsw_search_params->feder = feder_result.get();
         // set up kAlpha
-        // hnsw_search_params.kAlpha = bitset.filter_ratio() * 0.7f;
+        hnsw_search_params->kAlpha = bitset.filter_ratio() * 0.7f;
 
-        faiss::SearchParametersHNSW hnsw_search_params; // yc: no hnsw_stats, no feder, no kAlpha
         if (hnsw_cfg.ef.has_value()) {
-            hnsw_search_params.efSearch = hnsw_cfg.ef.value();
+            hnsw_search_params->efSearch = hnsw_cfg.ef.value();
         }
 
         // set up a selector
@@ -2985,7 +2980,7 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
                 id_selector = &bw_mapping_idselector;
             }
         }
-        hnsw_search_params.sel = id_selector;
+        hnsw_search_params->sel = id_selector;
 
         // run
         auto ids = std::make_unique<faiss::idx_t[]>(rows * k);
@@ -2996,11 +2991,8 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
             futs.reserve(rows);
 
             for (int64_t i = 0; i < rows; ++i) {
-                // futs.emplace_back(search_pool->push([&, idx = i, is_refined = is_refined,
-                //                                      index_wrapper_ptr = index_wrapper_ptr,
-                //                                      bf_index_wrapper_ptr = bf_index_wrapper_ptr]() {
-
-                futs.emplace_back(search_pool->push([&, idx=i, index=indexes[index_id]]() {
+                futs.emplace_back(search_pool->push([&, idx=i, index=indexes[index_id], 
+                                                     bf_index_wrapper_ptr = bf_index_wrapper_ptr]() {
                     // 1 thread per element
                     ThreadPool::ScopedSearchOmpSetter setter(1);
 
@@ -3020,42 +3012,27 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
                     float* const __restrict local_distances = distances.get() + k * idx;
 
                     // check if we need to perform a brute-force search bcz of the lack of results
-                    // auto bf_search_needed = [&]() -> bool {
-                    //     size_t real_topk = 0;
-                    //     for (auto j = 0; j < k; ++j) {
-                    //         if (local_ids[j] < 0) {
-                    //             continue;
-                    //         }
-                    //         real_topk++;
-                    //     }
-                    //     if (real_topk < k && real_topk < bitset.size() - bitset.count() &&
-                    //         bf_index_wrapper_ptr != nullptr) {
-                    //         return true;
-                    //     }
-                    //     return false;
-                    // };
+                    auto bf_search_needed = [&]() -> bool {
+                        size_t real_topk = 0;
+                        for (auto j = 0; j < k; ++j) {
+                            if (local_ids[j] < 0) {
+                                continue;
+                            }
+                            real_topk++;
+                        }
+                        if (real_topk < k && real_topk < bitset.size() - bitset.count() &&
+                            bf_index_wrapper_ptr != nullptr) {
+                            return true;
+                        }
+                        return false;
+                    };
 
                     // perform the search
-                    // if (is_refined) {
-                    //     faiss::IndexRefineSearchParameters refine_params;
-                    //     refine_params.k_factor = hnsw_cfg.refine_k.value_or(1);
-                    //     // a refine procedure itself does not need to care about filtering
-                    //     refine_params.sel = nullptr;
-                    //     refine_params.base_index_params = &hnsw_search_params;
-
-                    //     index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids, &refine_params);
-                    //     if (bf_search_needed()) {
-                    //         bf_index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids, &refine_params);
-                    //     }
-                    // } else {
-                    //     index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids, &hnsw_search_params);
-                    //     if (bf_search_needed()) {
-                    //         bf_index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids,
-                    //                                      &hnsw_search_params);
-                    //     }
-                    // }
-
-                    index->search(1, cur_query, k, local_distances, local_ids, &hnsw_search_params);
+                    index->search(1, cur_query, k, local_distances, local_ids, hnsw_search_params.get());
+                    if (bf_search_needed()) {
+                        bf_index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids,
+                                                     hnsw_search_params.get());
+                    }
 
                     if (!labels.empty()) {
                         for (auto j = 0; j < k; ++j) {
@@ -3075,13 +3052,13 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         auto res = GenResultDataSet(rows, k, std::move(ids), std::move(distances));
 
         // TODO(yoochan.kim): set visit_info json string into result dataset
-        // if (feder_result != nullptr) {
-        //     Json json_visit_info, json_id_set;
-        //     nlohmann::to_json(json_visit_info, feder_result->visit_info_);
-        //     nlohmann::to_json(json_id_set, feder_result->id_set_);
-        //     res->SetJsonInfo(json_visit_info.dump());
-        //     res->SetJsonIdSet(json_id_set.dump());
-        // }
+        if (feder_result != nullptr) {
+            Json json_visit_info, json_id_set;
+            nlohmann::to_json(json_visit_info, feder_result->visit_info_);
+            nlohmann::to_json(json_id_set, feder_result->id_set_);
+            res->SetJsonInfo(json_visit_info.dump());
+            res->SetJsonIdSet(json_id_set.dump());
+        }
 
         return res;
     }
