@@ -200,7 +200,7 @@ void VdpuIndexHNSW::search(
     }
 
     auto start_time = std::chrono::high_resolution_clock::now();
-    auto result = hnsw_search_multi_query(queries, search_parameter);
+    auto result = hnsw_search_dispatch(queries, search_parameter);
     // Copy results to faiss interface arrays for compatibility between faiss
     // and vdpu
     for (size_t i = 0; i < n; ++i) {
@@ -231,31 +231,51 @@ void VdpuIndexHNSW::reset() {
  * @return Result vector with size of query_count
  */
 std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
-        hnsw_search_multi_query(
+        hnsw_search_dispatch(
                 const std::vector<std::vector<std::vector<float>>>& queries,
                 const SearchParametersVdpu& params) const {
     std::vector<std::vector<std::pair<size_t, float>>> results;
     results.resize(queries.size());
 
-    std::vector<std::thread> search_threads;
-    for (size_t i = 0; i < queries.size();
-         ++i) { // NOTE: resize max query count
-        search_threads.emplace_back([queries, i, params, this, &results]() {
-            const std::vector<float> query_vector(
-                    queries[i][0].data(), queries[i][0].data() + storage->d);
-            auto single_query_result =
-                    hnsw_search_single_query(query_vector, params);
-            while (single_query_result.size() > params.k) {
-                single_query_result.pop();
+    size_t max_thread = std::min(vdpu_config.vdpu_max_thread, queries.size());
+    std::vector<std::thread> search_threads(max_thread);
+    std::vector<bool> is_thread_running(max_thread, false);
+    std::mutex is_thread_running_mutex;
+    std::mutex results_mutex;
+
+    size_t current_query_index = 0;
+    while (current_query_index < queries.size()) {
+        for (size_t i = 0; i < max_thread; ++i) {
+            if (is_thread_running[i]) {
+                continue;
             }
-            results[i].resize(params.k);
-            for (int j = params.k - 1; j >= 0; --j) {
-                results[i][j] = std::make_pair(
-                        single_query_result.top().second,
-                        single_query_result.top().first);
-                single_query_result.pop();
+            if (search_threads[i].joinable()) {
+                search_threads[i].join();
             }
-        });
+            is_thread_running[i] = true;
+            search_threads[i] = std::thread([&, i, current_query_index]() {
+                const std::vector<float> query_vector(
+                        queries[current_query_index][0].data(),
+                        queries[current_query_index][0].data() + storage->d);
+                auto single_query_result =
+                        hnsw_search_single_query(query_vector, params);
+                while (single_query_result.size() > params.k) {
+                    single_query_result.pop();
+                }
+                for (int j = params.k - 1; j >= 0; --j) {
+                    {
+                        std::lock_guard<std::mutex> lock(results_mutex);
+                        results[current_query_index].emplace_back(
+                                single_query_result.top().second,
+                                single_query_result.top().first);
+                    }
+                    single_query_result.pop();
+                }
+                std::lock_guard<std::mutex> lock(is_thread_running_mutex);
+                is_thread_running[i] = false;
+            });
+            ++current_query_index;
+        }
     }
 
     for (auto& thread : search_threads) {
@@ -357,11 +377,6 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
 
     bool is_distance_based_stop = false;
     size_t ef_search = params.efSearch;
-    float threshold = std::numeric_limits<float>::max(); // check when IP
-
-    if (hnsw.search_bounded_queue) { // search_from_candidates
-        is_distance_based_stop = params.check_relative_distance;
-    }
 
     std::vector<bool> node_visited(storage->ntotal, false);
     std::vector<bool> node_calculated(storage->ntotal, false);
@@ -373,29 +388,11 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
     }
     auto calculate_result = vdpu_distance_computer_->calculate_distance(
             query_vector, candidates_index);
-
-    if (hnsw.search_bounded_queue) {
-        float distance_average = 0.0f;
-        for (size_t i = 0; i < calculate_result.size(); ++i) {
-            distance_average += calculate_result[i].second;
-        }
-        distance_average /= calculate_result.size();
-        threshold =
-                distance_average; // for huristic use half of average distance
-        for (size_t i = 0; i < calculate_result.size(); ++i) {
-            if (calculate_result[i].second <= threshold) {
-                top_candidates.emplace(
-                        calculate_result[i].second, candidates_index[i]);
-            }
-            candidates.push(calculate_result[i].first);
-        }
-    } else {
-        for (auto& result : calculate_result) {
-            auto index = result.first;
-            auto distance = result.second;
-            top_candidates.emplace(std::make_pair(distance, index));
-            candidates.emplace(index);
-        }
+    for (auto& result : calculate_result) {
+        auto index = result.first;
+        auto distance = result.second;
+        top_candidates.emplace(std::make_pair(distance, index));
+        candidates.emplace(index);
     }
 
     std::vector<size_t> vdpu_calculate_index;
@@ -425,41 +422,27 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
                     current_vector_index, search_level, node_calculated);
         }
 
-        if (vdpu_calculate_index.empty()) {
+        if (vdpu_calculate_index.empty()) { // already calculated all neighbors
             continue;
         }
 
         auto distance_results = vdpu_distance_computer_->calculate_distance(
                 query_vector, vdpu_calculate_index);
-        if (hnsw.search_bounded_queue) { // search_from_candidates
-            for (const auto& result : distance_results) {
-                auto index = result.first;
-                auto distance = result.second;
-                if (!params.sel || params.sel->is_member(index)) {
-                    if (distance < threshold) {
-                        top_candidates.push(std::make_pair(distance, index));
-                        candidates.push(index);
-                    }
-                }
-            }
-            threshold =
-                    top_candidates.top()
-                            .first; // set threshold to the farthest distance
 
-        } else { // search_from_candidate_unbounded
-            for (const auto& result : distance_results) {
-                auto index = result.first;
-                auto distance = result.second;
-                if (threshold > distance ||
-                    top_candidates.size() < params.efSearch) {
-                    top_candidates.push(std::make_pair(distance, index));
-                }
-                if (top_candidates.size() >= params.efSearch) {
-                    top_candidates.pop();
-                }
+        // top_candidates's farthest distance is threshold
+        for (auto& result : distance_results) {
+            if (params.sel != nullptr &&
+                params.sel->is_member(result.first) == false) {
+                continue;
             }
-            if (top_candidates.top().first < threshold) {
-                threshold = top_candidates.top().first;
+
+            if (result.second <= top_candidates.top().first) {
+                top_candidates.emplace(result.second, result.first);
+                candidates.push(result.first);
+            }
+            // top_candidates's size can not exceed ef_search
+            if (top_candidates.size() >= ef_search) {
+                top_candidates.pop();
             }
         }
     }

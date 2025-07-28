@@ -143,6 +143,7 @@ class VdpuIndexHnswSearchRecallTest
     static constexpr size_t num_vectors = 5000;
     static constexpr size_t num_queries = 50;
     static constexpr size_t k = 5;
+    static constexpr size_t ef_search = 200;
     bool initialized = false;
 
     faiss::vdpu::VdpuConfig vdpu_config;
@@ -171,6 +172,7 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
     search_params.use_all_candidates_for_search = use_all_candidates;
     search_params.use_minimum_index_of_neighbors = use_min_index;
     search_params.minimum_count = min_count;
+    search_params.efSearch = ef_search;
 
     getVdpuHNSWResults(
             num_queries,

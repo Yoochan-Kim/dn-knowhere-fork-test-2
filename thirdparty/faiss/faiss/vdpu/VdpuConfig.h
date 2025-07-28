@@ -16,6 +16,9 @@ struct VdpuConfig {
     size_t vdpu_min_idset_size;          /// Minimum size for VDPU ID sets
     std::vector<size_t> vdpu_card_index; /// VDPU card indices to use
 
+    size_t vdpu_max_thread =
+            8; // NOTE: temporary value, half of VDPU Command Stream Count
+
     VdpuConfig()
             : log_idset(false),
               vdpu_sw_reset(false),

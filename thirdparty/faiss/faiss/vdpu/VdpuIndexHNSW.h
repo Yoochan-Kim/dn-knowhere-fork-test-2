@@ -28,7 +28,7 @@ struct SearchParametersVdpu : knowhere::SearchParametersHNSWWrapper {
 
 class VdpuIndexHNSW : public IndexHNSW {
    public:
-    VdpuIndexHNSW(){};
+    VdpuIndexHNSW() {};
 
     explicit VdpuIndexHNSW(
             int d,
@@ -67,7 +67,7 @@ class VdpuIndexHNSW : public IndexHNSW {
 
     void init_vdpu_engine();
 
-    std::vector<std::vector<std::pair<size_t, float>>> hnsw_search_multi_query(
+    std::vector<std::vector<std::pair<size_t, float>>> hnsw_search_dispatch(
             const std::vector<std::vector<std::vector<float>>>& queries,
             const SearchParametersVdpu& params) const;
 
