@@ -409,7 +409,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
                             search_level,
                             node_calculated,
                             node_visited,
-                            1000);
+                            params.minimum_count);
         } else { // default option
             size_t current_vector_index = candidates.front();
             candidates.pop();
@@ -538,9 +538,23 @@ std::vector<size_t> VdpuIndexHNSW::
                 std::vector<bool>& is_calculated,
                 std::vector<bool>& is_visited,
                 const size_t minimum_count) const {
-    auto minimum_index_of_neighbors =
-            get_index_of_neighbors_from_all_candidates(
-                    candidates, search_level, is_calculated, is_visited);
+    std::vector<size_t> minimum_index_of_neighbors;
+    std::vector<size_t> neighbors_index;
+    while (minimum_index_of_neighbors.size() < minimum_count &&
+           !candidates.empty()) {
+        auto candidate = candidates.front();
+        candidates.pop();
+        if (is_visited[candidate]) {
+            continue;
+        }
+        is_visited[candidate] = true;
+        neighbors_index =
+                get_index_of_neighbors(candidate, search_level, is_calculated);
+        minimum_index_of_neighbors.insert(
+                minimum_index_of_neighbors.end(),
+                neighbors_index.begin(),
+                neighbors_index.end());
+    }
 
     size_t last_visited_index = 0;
     while (minimum_index_of_neighbors.size() < minimum_count) {
