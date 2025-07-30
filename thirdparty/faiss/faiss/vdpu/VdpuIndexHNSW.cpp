@@ -396,10 +396,12 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
     }
 
     std::vector<size_t> vdpu_calculate_index;
+    float accumulated_alpha = 0.0f;
+
     while (candidates.size() > 0) {
         if (params.use_all_candidates_for_search) {
             vdpu_calculate_index = get_index_of_neighbors_from_all_candidates(
-                    candidates, search_level, node_calculated, node_visited);
+                    candidates, search_level, node_calculated, node_visited, params, accumulated_alpha);
         } else if (params.use_minimum_index_of_neighbors) { // calculate minimum
                                                             // count of
                                                             // neighbors;
@@ -409,7 +411,8 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
                             search_level,
                             node_calculated,
                             node_visited,
-                            params.minimum_count);
+                            params, 
+                            accumulated_alpha);
         } else { // default option
             size_t current_vector_index = candidates.front();
             candidates.pop();
@@ -419,7 +422,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
             node_visited[current_vector_index] = true;
 
             vdpu_calculate_index = get_index_of_neighbors(
-                    current_vector_index, search_level, node_calculated);
+                    current_vector_index, search_level, node_calculated, params, accumulated_alpha);
         }
 
         if (vdpu_calculate_index.empty()) { // already calculated all neighbors
@@ -431,11 +434,6 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
 
         // top_candidates's farthest distance is threshold
         for (auto& result : distance_results) {
-            if (params.sel != nullptr &&
-                params.sel->is_member(result.first) == false) {
-                continue;
-            }
-
             if (result.second <= top_candidates.top().first) {
                 top_candidates.emplace(result.second, result.first);
                 candidates.push(result.first);
@@ -466,7 +464,9 @@ std::vector<size_t> VdpuIndexHNSW::get_neighbors_index(
 std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors(
         const size_t node_id,
         const size_t search_level,
-        std::vector<bool>& is_calculated) const {
+        std::vector<bool>& is_calculated,
+        const SearchParametersVdpu& params,
+        float& accumulated_alpha) const {
     std::vector<size_t> neighbors_index;
     size_t begin, end;
     hnsw.neighbor_range(node_id, search_level, &begin, &end);
@@ -477,6 +477,15 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors(
         if (is_calculated[hnsw.neighbors[i]]) {
             continue;
         }
+
+        if (params.sel && !params.sel->is_member(hnsw.neighbors[i])) {
+            accumulated_alpha += params.kAlpha;
+            if (accumulated_alpha < 1.0f) {
+                continue;
+            }
+            accumulated_alpha -= 1.0f;
+        }
+
         is_calculated[hnsw.neighbors[i]] = true;
         neighbors_index.push_back(hnsw.neighbors[i]);
     }
@@ -487,7 +496,9 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors_from_all_candidates(
         std::queue<size_t>& candidates,
         const size_t search_level,
         std::vector<bool>& is_calculated,
-        std::vector<bool>& is_visited) const {
+        std::vector<bool>& is_visited,
+        const SearchParametersVdpu& params,
+        float& accumulated_alpha) const {
     std::vector<size_t> all_neighbors_index;
     std::vector<size_t> neighbors_index;
     while (!candidates.empty()) {
@@ -498,7 +509,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors_from_all_candidates(
         }
         is_visited[candidate] = true;
         neighbors_index =
-                get_index_of_neighbors(candidate, search_level, is_calculated);
+                get_index_of_neighbors(candidate, search_level, is_calculated, params, accumulated_alpha);
         all_neighbors_index.insert(
                 all_neighbors_index.end(),
                 neighbors_index.begin(),
@@ -512,7 +523,9 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_next_hop_neighbors(
         const size_t search_level,
         std::vector<bool>& is_calculated,
         std::vector<bool>& is_visited,
-        const size_t last_hop_start_index) const {
+        const size_t last_hop_start_index,
+        const SearchParametersVdpu& params,
+        float& accumulated_alpha) const {
     std::vector<size_t> next_hop_neighbors_index;
     for (size_t i = last_hop_start_index; i < vdpu_calculate_index.size();
          ++i) {
@@ -522,7 +535,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_next_hop_neighbors(
         }
         is_visited[current_index] = true;
         auto neighbors_index = get_index_of_neighbors(
-                current_index, search_level, is_calculated);
+                current_index, search_level, is_calculated, params, accumulated_alpha);
         next_hop_neighbors_index.insert(
                 next_hop_neighbors_index.end(),
                 neighbors_index.begin(),
@@ -537,7 +550,9 @@ std::vector<size_t> VdpuIndexHNSW::
                 const size_t search_level,
                 std::vector<bool>& is_calculated,
                 std::vector<bool>& is_visited,
-                const size_t minimum_count) const {
+                const SearchParametersVdpu& params,
+                float& accumulated_alpha) const {
+    const size_t minimum_count = params.minimum_count;
     std::vector<size_t> minimum_index_of_neighbors;
     std::vector<size_t> neighbors_index;
     while (minimum_index_of_neighbors.size() < minimum_count &&
@@ -549,7 +564,7 @@ std::vector<size_t> VdpuIndexHNSW::
         }
         is_visited[candidate] = true;
         neighbors_index =
-                get_index_of_neighbors(candidate, search_level, is_calculated);
+                get_index_of_neighbors(candidate, search_level, is_calculated, params, accumulated_alpha);
         minimum_index_of_neighbors.insert(
                 minimum_index_of_neighbors.end(),
                 neighbors_index.begin(),
@@ -571,7 +586,9 @@ std::vector<size_t> VdpuIndexHNSW::
         auto neighbors_index = get_index_of_neighbors(
                 minimum_index_of_neighbors[last_visited_index],
                 search_level,
-                is_calculated);
+                is_calculated,
+                params,
+                accumulated_alpha);
         minimum_index_of_neighbors.insert(
                 minimum_index_of_neighbors.end(),
                 neighbors_index.begin(),

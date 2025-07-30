@@ -93,26 +93,33 @@ class VdpuIndexHNSW : public IndexHNSW {
     std::vector<size_t> get_index_of_neighbors(
             const size_t node_id,
             const size_t search_level,
-            std::vector<bool>& is_calculated) const;
+            std::vector<bool>& is_calculated,
+            const SearchParametersVdpu& params,
+            float& accumulated_alpha) const;
 
     std::vector<size_t> get_index_of_neighbors_from_all_candidates(
             std::queue<size_t>& candidates,
             const size_t search_level,
             std::vector<bool>& is_calculated,
-            std::vector<bool>& is_visited) const;
+            std::vector<bool>& is_visited,
+            const SearchParametersVdpu& params,
+            float& accumulated_alpha) const;
 
     std::vector<size_t> get_index_of_next_hop_neighbors(
             const std::vector<size_t>& vdpu_calculate_index,
             const size_t search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
-            const size_t last_hop_start_index) const;
+            const size_t last_hop_start_index,
+            const SearchParametersVdpu& params,
+            float& accumulated_alpha) const;
 
     std::vector<size_t> get_minimum_index_of_neighbors_from_all_candidates(
             std::queue<size_t>& candidates,
             const size_t search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
-            const size_t minimum_count) const;
+            const SearchParametersVdpu& params,
+            float& accumulated_alpha) const;
 };
 } // namespace faiss
