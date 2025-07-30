@@ -2955,6 +2955,16 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
             hnsw_search_params = std::make_unique<knowhere::SearchParametersHNSWWrapper>();
         } else {
             hnsw_search_params = std::make_unique<faiss::SearchParametersVdpu>();
+            /* NOTE(yoochan.kim): 
+             * To configure VDPU-related settings, this code downcasts hnsw_search_params, modifies the values, and then upcasts again.
+             * Once VdpuIndexHNSW implementation can handle "cosine", we may not need to handle is_cosine logic separately, so this part will be changed.
+             * Related Jira ticket: https://dnotitia.atlassian.net/browse/RT-924 */
+            std::unique_ptr<faiss::SearchParametersVdpu> vdpu_search_params(static_cast<faiss::SearchParametersVdpu*>(hnsw_search_params.release()));
+            vdpu_search_params->use_all_candidates_for_search = hnsw_cfg.use_all_candidates_for_search.value();
+            vdpu_search_params->use_minimum_index_of_neighbors = hnsw_cfg.use_minimum_index_of_neighbors.value();
+            vdpu_search_params->minimum_count = hnsw_cfg.minimum_count.value();
+            vdpu_search_params->k = k;
+            hnsw_search_params = std::move(vdpu_search_params);
         }
 
         // do not collect HNSW stats
@@ -2962,7 +2972,7 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         // set up feder
         hnsw_search_params->feder = feder_result.get();
         // set up kAlpha
-        hnsw_search_params->kAlpha = bitset.filter_ratio() * 0.7f;
+        hnsw_search_params->kAlpha = bitset.filter_ratio() * 0.7f; // NOTE(yoochan.kim): 0.7f is a kind of "magic number", but it is used in the original code.
 
         if (hnsw_cfg.ef.has_value()) {
             hnsw_search_params->efSearch = hnsw_cfg.ef.value();

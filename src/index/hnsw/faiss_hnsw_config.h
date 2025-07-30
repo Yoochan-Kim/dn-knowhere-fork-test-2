@@ -251,8 +251,10 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
  public:
     // VDPU configuration parameters
     CFG_BOOL vdpu_sw_reset;
-    CFG_STRING vdpu_card_index; // note(yoochan.kim): A CFG_INT container s.t. CFG_VECTOR_INT dosen't be support in knowhere, so we use CFG_STRING to store indices
-                                // note(yoochan.kim): vdpu_card_index is a string that can be parsed into a vector of integers
+    CFG_STRING vdpu_card_index; // note(yoochan.kim): A CFG_INT container s.t. CFG_VECTOR_INT dosen't be support in knowhere, so we use CFG_STRING a string that can be parsed into a vector of integers to store indices
+    CFG_BOOL use_all_candidates_for_search;
+    CFG_BOOL use_minimum_index_of_neighbors;
+    CFG_INT minimum_count;
 
     KNOHWERE_DECLARE_CONFIG(FaissVdpuHnswConfig) {
         KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_sw_reset)
@@ -263,6 +265,18 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             .description("VDPU card indices to use")
             .set_default("") // vdpu_interface can select appopriate vdpu card index automatically
             .for_train();
+        KNOWHERE_CONFIG_DECLARE_FIELD(use_all_candidates_for_search)
+            .description("Use all candidates for search")
+            .set_default(false)
+            .for_search();
+        KNOWHERE_CONFIG_DECLARE_FIELD(use_minimum_index_of_neighbors)
+            .description("Use minimum index of neighbors for search")
+            .set_default(false)
+            .for_search();
+        KNOWHERE_CONFIG_DECLARE_FIELD(minimum_count)
+            .description("Minimum count of neighbors for search")
+            .set_default(1000)
+            .for_search();
     }
 
     faiss::vdpu::VdpuConfig 

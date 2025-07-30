@@ -58,6 +58,9 @@ protected:
     const int32_t ef_construction = 50;
     const int32_t ef = 100;
     const bool vdpu_sw_reset = false;
+    const bool use_all_candidates_for_search = false;
+    const bool use_minimum_index_of_neighbors = false;
+    const int32_t minimum_count = 1000;
 
     VdpuHnswFixture() = default;
     
@@ -83,6 +86,9 @@ protected:
         conf[knowhere::indexparam::EFCONSTRUCTION] = ef_construction;
         conf[knowhere::indexparam::EF] = ef;
         conf[knowhere::indexparam::VDPU_SW_RESET] = vdpu_sw_reset;
+        conf[knowhere::indexparam::USE_ALL_CANDIDATES_FOR_SEARCH] = use_all_candidates_for_search;
+        conf[knowhere::indexparam::USE_MINIMUM_INDEX_OF_NEIGHBORS] = use_minimum_index_of_neighbors;
+        conf[knowhere::indexparam::MINIMUM_COUNT] = minimum_count;
         return conf;
     }
 };
