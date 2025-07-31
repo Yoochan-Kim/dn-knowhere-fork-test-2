@@ -26,17 +26,8 @@ class VdpuIndexHnswSearchRecallTest
             vdpu_config.vdpu_sw_reset = false;
             vdpu_config.log_idset = true;
 
-            // Try XDMA card first
-            vdpu_config.vdpu_card_index = {XDMA_CARD_INDEX};
             index = std::make_unique<faiss::VdpuIndexHNSW>(
                     dimension, M, METRIC_L2, vdpu_config);
-
-            if (!index->is_vdpu_available()) {
-                // Try QDMA card
-                vdpu_config.vdpu_card_index = {QDMA_CARD_INDEX};
-                index = std::make_unique<faiss::VdpuIndexHNSW>(
-                        dimension, M, METRIC_L2, vdpu_config);
-            }
 
             if (!index->is_vdpu_available()) {
                 // If no VDPU available, skip tests that require VDPU

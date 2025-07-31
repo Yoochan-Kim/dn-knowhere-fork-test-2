@@ -22,8 +22,7 @@ struct VdpuConfig {
     VdpuConfig()
             : log_idset(false),
               vdpu_sw_reset(false),
-              vdpu_min_idset_size(0),
-              vdpu_card_index({0}) {}
+              vdpu_min_idset_size(0) {}
 
     bool check_vdpu_work_condition(size_t idset_size) const {
         return vdpu_min_idset_size <= idset_size &&
