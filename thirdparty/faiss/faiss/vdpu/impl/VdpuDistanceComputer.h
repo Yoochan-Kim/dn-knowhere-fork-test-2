@@ -5,16 +5,20 @@
 
 #pragma once
 
-#include <faiss/IndexHNSW.h>
+#include <faiss/Index.h>
 #include <faiss/impl/DistanceComputer.h>
 #include <faiss/impl/ResultHandler.h>
 #include <vdpu_interface.h>
 
 #include <cstddef>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace faiss {
 namespace vdpu {
+
+using idx_t = faiss::idx_t;
 
 /**
  * @brief VDPU-accelerated distance computer
@@ -23,14 +27,15 @@ namespace vdpu {
  * Implements faiss::DistanceComputer interface using VDPU hardware.
  */
 struct VdpuDistanceComputer : DistanceComputer {
-    const IndexHNSW* index;
+    const Index* index;
     ::vdpu::IVDPU* vdpu; // non-owning pointer
     const float* query;  // query vector pointer
 
     std::vector<float> query_buffer_;
     std::vector<float> vector_buffer_;
 
-    VdpuDistanceComputer(const IndexHNSW* index, ::vdpu::IVDPU* vdpu);
+    // Constructor using polymorphism - works with any Index type
+    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu);
     void set_query(const float* x) override;
     float operator()(idx_t i) override;
     float operator_fallback(idx_t i);
@@ -40,23 +45,23 @@ struct VdpuDistanceComputer : DistanceComputer {
     template <typename FallbackFunc>
     float calculate_vdpu_distance(
             const std::vector<float>& query_vec,
-            const std::vector<size_t>& indices,
+            const std::vector<std::size_t>& indices,
             FallbackFunc fallback_func);
 
-    std::vector<std::pair<size_t, float>> calculate_distance_fallback(
+    std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
             const std::vector<float>& query_vec,
-            const std::vector<size_t>& indices);
-    std::vector<std::pair<size_t, float>> calculate_distance(
+            const std::vector<std::size_t>& indices);
+    std::vector<std::pair<std::size_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
-            const std::vector<size_t>& indices);
-    std::vector<std::pair<size_t, float>> calculate_distance(
-            const std::vector<size_t>& indices);
-    std::vector<std::pair<size_t, float>> calculate_distance(
-            const size_t query_idx,
-            const std::vector<size_t>& indices);
-    std::vector<std::pair<size_t, float>> calculate_distance(
+            const std::vector<std::size_t>& indices);
+    std::vector<std::pair<std::size_t, float>> calculate_distance(
+            const std::vector<std::size_t>& indices);
+    std::vector<std::pair<std::size_t, float>> calculate_distance(
+            const std::size_t query_idx,
+            const std::vector<std::size_t>& indices);
+    std::vector<std::pair<std::size_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
-            const size_t& index);
+            const std::size_t& index);
 };
 } // namespace vdpu
 } // namespace faiss

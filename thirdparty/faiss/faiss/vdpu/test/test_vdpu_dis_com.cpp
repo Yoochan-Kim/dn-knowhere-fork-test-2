@@ -1,7 +1,8 @@
 /**
- * @file test_vdpu_hnsw.cpp
- * @brief Unit tests for VDPU HNSW implementation
+ * @file test_vdpu_dis_com.cpp
+ * @brief Unit tests for VDPU DistanceComputer implementation
  */
+#include <faiss/IndexFlat.h>
 #include <faiss/vdpu/VdpuConfig.h>
 #include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
@@ -11,9 +12,6 @@
 #include <vdpu_interface.h>
 #include <memory>
 #include <vector>
-
-using namespace faiss;
-using namespace faiss::vdpu;
 
 class VdpuDistanceComputerTest : public ::testing::Test {
    public:
@@ -26,7 +24,7 @@ class VdpuDistanceComputerTest : public ::testing::Test {
             vdpu_config.log_idset = true;
 
             index = std::make_unique<faiss::VdpuIndexHNSW>(
-                    dimension, M, METRIC_L2, vdpu_config);
+                    dimension, M, faiss::METRIC_L2, vdpu_config);
 
             if (!index->is_vdpu_available()) {
                 std::cout << "No VDPU card available, tests will be skipped" << std::endl;
@@ -43,8 +41,8 @@ class VdpuDistanceComputerTest : public ::testing::Test {
             initialized = true;
         }
 
-        dist_computer = std::unique_ptr<VdpuDistanceComputer>(
-                static_cast<VdpuDistanceComputer*>(
+        dist_computer = std::unique_ptr<faiss::vdpu::VdpuDistanceComputer>(
+                static_cast<faiss::vdpu::VdpuDistanceComputer*>(
                         index->get_distance_computer()));
     }
 
@@ -70,14 +68,14 @@ class VdpuDistanceComputerTest : public ::testing::Test {
     // use all test fixtures as static variables to avoid reinitialization
     static bool initialized;
     static std::unique_ptr<faiss::VdpuIndexHNSW> index;
-    static std::unique_ptr<VdpuDistanceComputer> dist_computer;
+    static std::unique_ptr<faiss::vdpu::VdpuDistanceComputer> dist_computer;
     static std::vector<float> test_vectors;
     static std::vector<float> query_vectors;
 };
 
 bool VdpuDistanceComputerTest::initialized = false;
 std::unique_ptr<faiss::VdpuIndexHNSW> VdpuDistanceComputerTest::index;
-std::unique_ptr<VdpuDistanceComputer> VdpuDistanceComputerTest::dist_computer;
+std::unique_ptr<faiss::vdpu::VdpuDistanceComputer> VdpuDistanceComputerTest::dist_computer;
 std::vector<float> VdpuDistanceComputerTest::test_vectors;
 std::vector<float> VdpuDistanceComputerTest::query_vectors;
 

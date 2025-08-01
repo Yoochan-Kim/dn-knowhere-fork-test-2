@@ -23,7 +23,7 @@ namespace vdpu {
 
 // VdpuDistanceComputer implementation
 VdpuDistanceComputer::VdpuDistanceComputer(
-        const IndexHNSW* index,
+        const Index* index,
         ::vdpu::IVDPU* vdpu)
         : index(index), vdpu(vdpu), query(nullptr) {
     query_buffer_.resize(index->d);
@@ -70,13 +70,13 @@ float VdpuDistanceComputer::operator()(idx_t i) {
 
     return calculate_vdpu_distance(
             query_buffer_,
-            std::vector<size_t>{static_cast<size_t>(i)},
+            std::vector<std::size_t>{static_cast<std::size_t>(i)},
             [this, i]() { return operator_fallback(i); });
 }
 
 float VdpuDistanceComputer::operator_fallback(idx_t i) {
     std::vector<float> vector_i(index->d);
-    index->storage->reconstruct(i, vector_i.data());
+    index->reconstruct(i, vector_i.data());
     return fvec_L2sqr(query, vector_i.data(), index->d);
 }
 
@@ -86,30 +86,30 @@ float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
     }
 
     vector_buffer_.resize(index->d);
-    index->storage->reconstruct(i, vector_buffer_.data());
+    index->reconstruct(i, vector_buffer_.data());
 
     return calculate_vdpu_distance(
             vector_buffer_,
-            std::vector<size_t>{static_cast<size_t>(j)},
+            std::vector<std::size_t>{static_cast<std::size_t>(j)},
             [this, i, j]() { return symmetric_dis_fallback(i, j); });
 }
 
 float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) {
     std::vector<float> vector_i(index->d);
-    index->storage->reconstruct(i, vector_i.data());
     std::vector<float> vector_j(index->d);
-    index->storage->reconstruct(j, vector_j.data());
+    index->reconstruct(i, vector_i.data());
+    index->reconstruct(j, vector_j.data());
     return fvec_L2sqr(vector_i.data(), vector_j.data(), index->d);
 }
 
-std::vector<std::pair<size_t, float>> VdpuDistanceComputer::
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance_fallback(
                 const std::vector<float>& query_vec,
-                const std::vector<size_t>& indices) {
-    std::vector<std::pair<size_t, float>> results;
-    for (size_t i = 0; i < indices.size(); ++i) {
+                const std::vector<std::size_t>& indices) {
+    std::vector<std::pair<std::size_t, float>> results;
+    for (std::size_t i = 0; i < indices.size(); ++i) {
         std::vector<float> vector_i(index->d);
-        index->storage->reconstruct(indices[i], vector_i.data());
+        index->reconstruct(indices[i], vector_i.data());
         results.push_back(std::make_pair(
                 indices[i],
                 fvec_L2sqr(query_vec.data(), vector_i.data(), index->d)));
@@ -117,15 +117,16 @@ std::vector<std::pair<size_t, float>> VdpuDistanceComputer::
     return results;
 }
 
-std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
-        const std::vector<float>& query_vec,
-        const std::vector<size_t>& indices) {
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
+        calculate_distance(
+                const std::vector<float>& query_vec,
+                const std::vector<std::size_t>& indices) {
     if (indices.empty()) {
         std::cout
                 << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
     }
 
-    std::vector<std::pair<size_t, float>> results;
+    std::vector<std::pair<std::size_t, float>> results;
     try {
         results = vdpu->calculate_distance(query_vec, indices);
     } catch (const std::exception& e) {
@@ -144,23 +145,25 @@ std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
     }
 }
 
-std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
-        const std::vector<size_t>& indices) {
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
+        calculate_distance(const std::vector<std::size_t>& indices) {
     return calculate_distance(query_buffer_, indices);
 }
 
-std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
-        const size_t query_idx,
-        const std::vector<size_t>& indices) {
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
+        calculate_distance(
+                const std::size_t query_idx,
+                const std::vector<std::size_t>& indices) {
     std::vector<float> query_vec(index->d);
-    index->storage->reconstruct(query_idx, query_vec.data());
+    index->reconstruct(query_idx, query_vec.data());
     return calculate_distance(query_vec, indices);
 }
 
-std::vector<std::pair<size_t, float>> VdpuDistanceComputer::calculate_distance(
-        const std::vector<float>& query_vec,
-        const size_t& index) {
-    std::vector<size_t> indices{index};
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
+        calculate_distance(
+                const std::vector<float>& query_vec,
+                const std::size_t& index) {
+    std::vector<std::size_t> indices{index};
     return calculate_distance(query_vec, indices);
 }
 } // namespace vdpu
