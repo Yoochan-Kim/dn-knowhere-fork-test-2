@@ -19,6 +19,7 @@ class VdpuDistanceComputerTest : public ::testing::Test {
    public:
     void SetUp() override {
         if (!initialized) {
+            faiss::vdpu::VdpuConfig vdpu_config;
             // Initialize VDPU configuration
             vdpu_config.vdpu_min_idset_size = 32;
             vdpu_config.vdpu_sw_reset = false;
@@ -28,9 +29,8 @@ class VdpuDistanceComputerTest : public ::testing::Test {
                     dimension, M, METRIC_L2, vdpu_config);
 
             if (!index->is_vdpu_available()) {
-                vdpu_available = false;
-            } else {
-                vdpu_available = true;
+                std::cout << "No VDPU card available, tests will be skipped" << std::endl;
+                GTEST_FAIL();
             }
 
             test_vectors = rt_utils::normed_vector_gen<float>(
@@ -48,21 +48,39 @@ class VdpuDistanceComputerTest : public ::testing::Test {
                         index->get_distance_computer()));
     }
 
+    static void TearDownTestSuite() {
+        if (initialized) {
+            // Reset all static resources
+            dist_computer.reset();
+            index.reset();
+            test_vectors.clear();
+            query_vectors.clear();
+            initialized = false;
+        }
+    }
+
+    // fixed test parameters
     static constexpr int dimension = 512;
     static constexpr int M = 32;
     static constexpr size_t num_vectors = 5000;
     static constexpr size_t num_queries = 50;
     static constexpr size_t k = 5;
     static constexpr float epsilon = 1e-5f;
-    bool initialized = false;
 
-    faiss::vdpu::VdpuConfig vdpu_config;
-    std::unique_ptr<faiss::VdpuIndexHNSW> index;
-    std::unique_ptr<VdpuDistanceComputer> dist_computer;
-    std::vector<float> test_vectors;
-    std::vector<float> query_vectors;
-    bool vdpu_available = false;
+    // use all test fixtures as static variables to avoid reinitialization
+    static bool initialized;
+    static std::unique_ptr<faiss::VdpuIndexHNSW> index;
+    static std::unique_ptr<VdpuDistanceComputer> dist_computer;
+    static std::vector<float> test_vectors;
+    static std::vector<float> query_vectors;
 };
+
+bool VdpuDistanceComputerTest::initialized = false;
+std::unique_ptr<faiss::VdpuIndexHNSW> VdpuDistanceComputerTest::index;
+std::unique_ptr<VdpuDistanceComputer> VdpuDistanceComputerTest::dist_computer;
+std::vector<float> VdpuDistanceComputerTest::test_vectors;
+std::vector<float> VdpuDistanceComputerTest::query_vectors;
+
 
 TEST_F(VdpuDistanceComputerTest, InitializationTest) {
     EXPECT_EQ(dist_computer->index, index.get());

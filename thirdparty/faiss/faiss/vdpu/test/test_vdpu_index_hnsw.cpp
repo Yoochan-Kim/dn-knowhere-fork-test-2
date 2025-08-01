@@ -12,16 +12,13 @@
 
 using namespace faiss;
 
-// TODO: remove these constants after vdpu_interface.h is updated
-constexpr int XDMA_CARD_INDEX = 0;
-constexpr int QDMA_CARD_INDEX = 100;
-
 class VdpuIndexHnswSearchRecallTest
         : public ::testing::TestWithParam<std::tuple<bool, bool, int>> {
    protected:
     void SetUp() override {
         if (!initialized) {
             // Initialize VDPU configuration
+            faiss::vdpu::VdpuConfig vdpu_config;
             vdpu_config.vdpu_min_idset_size = 32;
             vdpu_config.vdpu_sw_reset = false;
             vdpu_config.log_idset = true;
@@ -30,12 +27,8 @@ class VdpuIndexHnswSearchRecallTest
                     dimension, M, METRIC_L2, vdpu_config);
 
             if (!index->is_vdpu_available()) {
-                // If no VDPU available, skip tests that require VDPU
-                std::cout
-                        << "[WARNING] No VDPU card available, tests will be skipped\n";
-                vdpu_available = false;
-            } else {
-                vdpu_available = true;
+                std::cout << "No VDPU card available, tests will be skipped" << std::endl;
+                GTEST_FAIL();
             }
 
             // Create test vectors
@@ -65,8 +58,15 @@ class VdpuIndexHnswSearchRecallTest
         }
     }
 
-    void TearDown() override {
-        // unique_ptr will handle cleanup automatically
+    static void TearDownTestSuite() {
+        if (initialized) {
+            index.reset();
+            test_vectors.clear();
+            query_vectors.clear();
+            ground_truth_labels.clear();
+            ground_truth_distances.clear();
+            initialized = false;
+        }
     }
 
     // Helper function to get ground truth results
@@ -129,29 +129,36 @@ class VdpuIndexHnswSearchRecallTest
         return static_cast<float>(intersection_count) / k;
     }
 
+
+    // fixed test parameters
     static constexpr int dimension = 512;
     static constexpr int M = 32;
     static constexpr size_t num_vectors = 5000;
     static constexpr size_t num_queries = 50;
     static constexpr size_t k = 5;
     static constexpr size_t ef_search = 200;
-    bool initialized = false;
 
-    faiss::vdpu::VdpuConfig vdpu_config;
-    std::unique_ptr<faiss::VdpuIndexHNSW> index;
-    std::vector<float> test_vectors;
-    std::vector<float> query_vectors;
-    bool vdpu_available = false;
 
-    std::vector<faiss::idx_t> ground_truth_labels;
-    std::vector<float> ground_truth_distances;
-    float ground_truth_recall = 0.0f;
+    // use all test fixtures as static variables to avoid reinitialization
+    static bool initialized;
+    static std::unique_ptr<faiss::VdpuIndexHNSW> index;
+    static std::vector<float> test_vectors;
+    static std::vector<float> query_vectors;
+
+    static std::vector<faiss::idx_t> ground_truth_labels;
+    static std::vector<float> ground_truth_distances;
+    static float ground_truth_recall;
 };
 
+bool VdpuIndexHnswSearchRecallTest::initialized;
+std::unique_ptr<faiss::VdpuIndexHNSW> VdpuIndexHnswSearchRecallTest::index;
+std::vector<float> VdpuIndexHnswSearchRecallTest::test_vectors;
+std::vector<float> VdpuIndexHnswSearchRecallTest::query_vectors;
+std::vector<faiss::idx_t> VdpuIndexHnswSearchRecallTest::ground_truth_labels;
+std::vector<float> VdpuIndexHnswSearchRecallTest::ground_truth_distances;
+float VdpuIndexHnswSearchRecallTest::ground_truth_recall;
+
 TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
-    if (!vdpu_available) {
-        GTEST_SKIP() << "VDPU not available, skipping test";
-    }
     EXPECT_EQ(index->ntotal, num_vectors); // check if index is added correctly
 
     std::vector<faiss::idx_t> result_labels;
@@ -197,6 +204,8 @@ INSTANTIATE_TEST_SUITE_P(
         VdpuIndexHnswSearchRecallTestInstantiation,
         VdpuIndexHnswSearchRecallTest,
         ::testing::Values(
-                std::make_tuple(false, false, 1000),
-                std::make_tuple(true, false, 1000),
+                std::make_tuple(false, false, 0),
+                std::make_tuple(true, false, 0),
+                std::make_tuple(false, true, 100),
+                std::make_tuple(false, true, 500),
                 std::make_tuple(false, true, 1000)));
