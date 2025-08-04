@@ -107,8 +107,9 @@ void VdpuIndexHNSW::init_vdpu_engine() {
     if (vdpu_) {
         try {
             vdpu_->setDimension(storage->d);
+            vdpu_->setIsCosine(is_similarity_metric(storage->metric_type));
             std::cout << "[DEBUG] VDPU initialized successfully with dimension "
-                      << storage->d << "\n";
+                      << storage->d << " and is cosine: " << std::boolalpha << is_similarity_metric(storage->metric_type) << std::noboolalpha << "\n";
         } catch (const std::exception& e) {
             std::cout << "[DEBUG][Warning] Failed to set VDPU dimension: "
                       << e.what() << "\n";
@@ -242,6 +243,7 @@ std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
     std::vector<bool> is_thread_running(max_thread, false);
     std::mutex is_thread_running_mutex;
     std::mutex results_mutex;
+    std::mutex queries_mutex;
 
     size_t current_query_index = 0;
     while (current_query_index < queries.size()) {
@@ -254,9 +256,11 @@ std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
             }
             is_thread_running[i] = true;
             search_threads[i] = std::thread([&, i, current_query_index]() {
-                const std::vector<float> query_vector(
-                        queries[current_query_index][0].data(),
-                        queries[current_query_index][0].data() + storage->d);
+                std::vector<float> query_vector;
+                {
+                    std::lock_guard<std::mutex> lock(queries_mutex);
+                    query_vector = queries[current_query_index][0];
+                }
                 auto single_query_result =
                         hnsw_search_single_query(query_vector, params);
                 while (single_query_result.size() > params.k) {

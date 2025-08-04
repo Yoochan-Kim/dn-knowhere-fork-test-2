@@ -77,7 +77,11 @@ float VdpuDistanceComputer::operator()(idx_t i) {
 float VdpuDistanceComputer::operator_fallback(idx_t i) {
     std::vector<float> vector_i(index->d);
     index->reconstruct(i, vector_i.data());
-    return fvec_L2sqr(query, vector_i.data(), index->d);
+    return calculate_distance_faiss(
+            query,
+            vector_i.data(),
+            index->d,
+            is_similarity_metric(index->metric_type));
 }
 
 float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
@@ -99,7 +103,11 @@ float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) {
     std::vector<float> vector_j(index->d);
     index->reconstruct(i, vector_i.data());
     index->reconstruct(j, vector_j.data());
-    return fvec_L2sqr(vector_i.data(), vector_j.data(), index->d);
+    return calculate_distance_faiss(
+            vector_i.data(),
+            vector_j.data(),
+            index->d,
+            is_similarity_metric(index->metric_type));
 }
 
 std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
@@ -112,7 +120,11 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         index->reconstruct(indices[i], vector_i.data());
         results.push_back(std::make_pair(
                 indices[i],
-                fvec_L2sqr(query_vec.data(), vector_i.data(), index->d)));
+                calculate_distance_faiss(
+                        query_vec.data(),
+                        vector_i.data(),
+                        index->d,
+                        is_similarity_metric(index->metric_type))));
     }
     return results;
 }
@@ -166,5 +178,16 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
     std::vector<std::size_t> indices{index};
     return calculate_distance(query_vec, indices);
 }
+
+float VdpuDistanceComputer::calculate_distance_faiss(
+        const float* vec1,
+        const float* vec2,
+        const size_t& dimension,
+        const bool& is_similarity_metric) {
+    // NOTE: cosine distance is only calculated for normalized vectors
+    return is_similarity_metric ? 1 - fvec_inner_product(vec1, vec2, dimension)
+                                : fvec_L2sqr(vec1, vec2, dimension);
+}
+
 } // namespace vdpu
 } // namespace faiss

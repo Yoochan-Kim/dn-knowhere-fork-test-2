@@ -61,7 +61,13 @@ struct VdpuDistanceComputer : DistanceComputer {
             const std::vector<std::size_t>& indices);
     std::vector<std::pair<std::size_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
-            const std::size_t& index);
+            const size_t& index);
+
+    float calculate_distance_faiss(
+            const float* vec1,
+            const float* vec2,
+            const size_t& dimension,
+            const bool& is_similarity_metric);
 };
 } // namespace vdpu
 } // namespace faiss
