@@ -9,8 +9,7 @@
 #pragma once
 
 #include <faiss/IndexHNSW.h>
-#include <faiss/vdpu/VdpuConfig.h>
-#include <faiss/vdpu/impl/VdpuDistanceComputer.h>
+#include <faiss/vdpu/VdpuIndex.h>
 #include <index/hnsw/impl/IndexHNSWWrapper.h>
 
 namespace faiss {
@@ -26,19 +25,15 @@ struct SearchParametersVdpu : knowhere::SearchParametersHNSWWrapper {
     ~SearchParametersVdpu() {}
 };
 
-class VdpuIndexHNSW : public IndexHNSW {
+class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
    public:
-    VdpuIndexHNSW() {};
+    VdpuIndexHNSW() : vdpu::VdpuIndex<IndexHNSW>(){};
 
     explicit VdpuIndexHNSW(
             int d,
             int M,
             MetricType metric,
             vdpu::VdpuConfig config);
-
-    void init_vdpu();
-
-    ~VdpuIndexHNSW() override;
 
     void add(idx_t n, const float* x) override;
 
@@ -53,19 +48,6 @@ class VdpuIndexHNSW : public IndexHNSW {
     DistanceComputer* get_distance_computer() const override;
 
     void reset() override;
-
-    /// VDPU-specific methods
-    bool is_vdpu_available() const;
-    void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx);
-    vdpu::VdpuConfig vdpu_config;
-
-   private:
-    ::vdpu::IVDPU* vdpu_{nullptr}; /// VDPU interface (non-owning pointer)
-
-    std::unique_ptr<vdpu::VdpuDistanceComputer> vdpu_distance_computer_{
-            nullptr};
-
-    void init_vdpu_engine();
 
     std::vector<std::vector<std::pair<size_t, float>>> hnsw_search_dispatch(
             const std::vector<std::vector<std::vector<float>>>& queries,

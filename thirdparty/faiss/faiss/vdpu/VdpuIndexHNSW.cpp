@@ -2,7 +2,6 @@
 #include <faiss/impl/FaissAssert.h>
 #include <faiss/impl/ResultHandler.h>
 #include <faiss/vdpu/VdpuIndexHNSW.h>
-#include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
 
 #include <cmath>
@@ -22,129 +21,12 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         int M,
         MetricType metric,
         vdpu::VdpuConfig config)
-        : IndexHNSW(new IndexFlat(d, metric), M), vdpu_config(config) {
+        : vdpu::VdpuIndex<IndexHNSW>(config, new IndexFlat(d, metric), M) {
     own_fields = true; // We own the storage
-    init_vdpu();
-}
-
-VdpuIndexHNSW::~VdpuIndexHNSW() {
-    if (vdpu_) {
-        vdpu_->destroyInstance();
-    }
-}
-
-// Initialize VDPU engine and distance computer
-// This method is separated from the constructor because in deserialization,
-// constructor with no arguments is called first, and then init_vdpu() is called
-// to set up the VDPU engine.
-void VdpuIndexHNSW::init_vdpu() {
-    FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
-    init_vdpu_engine();
-    vdpu_distance_computer_ =
-            std::make_unique<vdpu::VdpuDistanceComputer>(this, vdpu_);
-}
-
-void VdpuIndexHNSW::init_vdpu_engine() {
-    // Check available FPGA cards
-    std::vector<size_t> available_fpga;
-    try {
-        available_fpga = ::vdpu::IVDPU::list_available_fpga();
-    } catch (const std::exception& e) {
-        std::cout << "[DEBUG][Warning] Failed to list available FPGA cards: "
-                  << e.what() << "\n";
-        vdpu_ = nullptr;
-        return;
-    }
-
-    if (available_fpga.empty()) {
-        std::cout << "[DEBUG][Warning] No VDPU cards available\n";
-        return;
-    }
-
-    for (auto target_vdpu_index : vdpu_config.vdpu_card_index) {
-        if (std::find(
-                    available_fpga.begin(),
-                    available_fpga.end(),
-                    target_vdpu_index) == available_fpga.end()) {
-            std::cout << "[DEBUG][Warning] VDPU card " << target_vdpu_index
-                      << " is not available.\n";
-            return;
-        }
-    }
-
-    // Check dimension support
-    if (storage->d != 512 && storage->d != 1024) {
-        std::cout
-                << "[DEBUG][Warning] VDPU only supports 512 and 1024 dimensions, current dim: "
-                << storage->d << "\n";
-        return;
-    }
-
-    // Check configuration validity
-    if (!vdpu_config.check_vdpu_work_condition(
-                vdpu_config.vdpu_min_idset_size)) {
-        std::cout
-                << "[DEBUG][Warning] Invalid VDPU configuration: min_idset_size("
-                << vdpu_config.vdpu_min_idset_size << ") is not valid" << "\n";
-        return;
-    }
-
-    // Initialize VDPU interface
-    try {
-        if (!vdpu_config.vdpu_card_index.empty()) {
-            vdpu_ = &::vdpu::IVDPU::getInstance(
-                    vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset);
-        } else {
-            vdpu_ = &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset);
-        }
-    } catch (const std::exception& e) {
-        std::cout << "[DEBUG][Warning] Failed to get VDPU instance: "
-                  << e.what() << "\n";
-        vdpu_ = nullptr;
-        return;
-    }
-
-    if (vdpu_) {
-        try {
-            vdpu_->setDimension(storage->d);
-            vdpu_->setIsCosine(is_similarity_metric(storage->metric_type));
-            std::cout << "[DEBUG] VDPU initialized successfully with dimension "
-                      << storage->d << " and is cosine: " << std::boolalpha << is_similarity_metric(storage->metric_type) << std::noboolalpha << "\n";
-        } catch (const std::exception& e) {
-            std::cout << "[DEBUG][Warning] Failed to set VDPU dimension: "
-                      << e.what() << "\n";
-            vdpu_ = nullptr;
-        }
-    }
-}
-
-void VdpuIndexHNSW::add_vectors_to_vdpu_mem(
-        size_t n,
-        const float* x,
-        size_t start_idx) {
-    if (!vdpu_ || !x) {
-        return;
-    }
-
-    try {
-        std::vector<std::vector<float>> vectors(n);
-        for (size_t i = 0; i < n; i++) {
-            vectors[i].assign(x + i * storage->d, x + (i + 1) * storage->d);
-        }
-        vdpu_->write_multiple_vectors(n, storage->d, vectors, start_idx);
-    } catch (const std::exception& e) {
-        FAISS_THROW_MSG(
-                "Failed to add vectors to VDPU memory: " +
-                std::string(e.what()));
-    }
-}
-
-bool VdpuIndexHNSW::is_vdpu_available() const {
-    return vdpu_ != nullptr;
 }
 
 DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
-    return new vdpu::VdpuDistanceComputer(this, vdpu_);
+    return get_vdpu_distance_computer();
 }
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
@@ -238,7 +120,8 @@ std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
     std::vector<std::vector<std::pair<size_t, float>>> results;
     results.resize(queries.size());
 
-    size_t max_thread = std::min(vdpu_config.vdpu_max_thread, queries.size());
+    size_t max_thread =
+            std::min(get_vdpu_config().vdpu_max_thread, queries.size());
     std::vector<std::thread> search_threads(max_thread);
     std::vector<bool> is_thread_running(max_thread, false);
     std::mutex is_thread_running_mutex;
@@ -346,7 +229,7 @@ size_t VdpuIndexHNSW::find_nearest_index_greedy(
     size_t current_nearest_vector_index = search_start_index;
 
     float current_nearest_distance =
-            vdpu_distance_computer_
+            vdpu_distance_computer
                     ->calculate_distance(query_vector, search_start_index)[0]
                     .second;
     std::vector<size_t> neighbors_index;
@@ -357,7 +240,7 @@ size_t VdpuIndexHNSW::find_nearest_index_greedy(
         if (neighbors_index.empty()) {
             break;
         }
-        distance_results = vdpu_distance_computer_->calculate_distance(
+        distance_results = vdpu_distance_computer->calculate_distance(
                 query_vector, neighbors_index);
 
         if (distance_results[0].second < current_nearest_distance) {
@@ -390,7 +273,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
         candidates_index.push_back(candidates.front());
         candidates.pop();
     }
-    auto calculate_result = vdpu_distance_computer_->calculate_distance(
+    auto calculate_result = vdpu_distance_computer->calculate_distance(
             query_vector, candidates_index);
     for (auto& result : calculate_result) {
         auto index = result.first;
@@ -405,7 +288,12 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
     while (candidates.size() > 0) {
         if (params.use_all_candidates_for_search) {
             vdpu_calculate_index = get_index_of_neighbors_from_all_candidates(
-                    candidates, search_level, node_calculated, node_visited, params, accumulated_alpha);
+                    candidates,
+                    search_level,
+                    node_calculated,
+                    node_visited,
+                    params,
+                    accumulated_alpha);
         } else if (params.use_minimum_index_of_neighbors) { // calculate minimum
                                                             // count of
                                                             // neighbors;
@@ -415,7 +303,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
                             search_level,
                             node_calculated,
                             node_visited,
-                            params, 
+                            params,
                             accumulated_alpha);
         } else { // default option
             size_t current_vector_index = candidates.front();
@@ -426,14 +314,18 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
             node_visited[current_vector_index] = true;
 
             vdpu_calculate_index = get_index_of_neighbors(
-                    current_vector_index, search_level, node_calculated, params, accumulated_alpha);
+                    current_vector_index,
+                    search_level,
+                    node_calculated,
+                    params,
+                    accumulated_alpha);
         }
 
         if (vdpu_calculate_index.empty()) { // already calculated all neighbors
             continue;
         }
 
-        auto distance_results = vdpu_distance_computer_->calculate_distance(
+        auto distance_results = vdpu_distance_computer->calculate_distance(
                 query_vector, vdpu_calculate_index);
 
         // top_candidates's farthest distance is threshold
@@ -512,8 +404,12 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors_from_all_candidates(
             continue;
         }
         is_visited[candidate] = true;
-        neighbors_index =
-                get_index_of_neighbors(candidate, search_level, is_calculated, params, accumulated_alpha);
+        neighbors_index = get_index_of_neighbors(
+                candidate,
+                search_level,
+                is_calculated,
+                params,
+                accumulated_alpha);
         all_neighbors_index.insert(
                 all_neighbors_index.end(),
                 neighbors_index.begin(),
@@ -539,7 +435,11 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_next_hop_neighbors(
         }
         is_visited[current_index] = true;
         auto neighbors_index = get_index_of_neighbors(
-                current_index, search_level, is_calculated, params, accumulated_alpha);
+                current_index,
+                search_level,
+                is_calculated,
+                params,
+                accumulated_alpha);
         next_hop_neighbors_index.insert(
                 next_hop_neighbors_index.end(),
                 neighbors_index.begin(),
@@ -567,8 +467,12 @@ std::vector<size_t> VdpuIndexHNSW::
             continue;
         }
         is_visited[candidate] = true;
-        neighbors_index =
-                get_index_of_neighbors(candidate, search_level, is_calculated, params, accumulated_alpha);
+        neighbors_index = get_index_of_neighbors(
+                candidate,
+                search_level,
+                is_calculated,
+                params,
+                accumulated_alpha);
         minimum_index_of_neighbors.insert(
                 minimum_index_of_neighbors.end(),
                 neighbors_index.begin(),
