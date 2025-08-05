@@ -71,8 +71,6 @@ class VdpuIndex : public BaseIndex {
    public:
     vdpu::VdpuConfig vdpu_config;
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
-
-   protected:
     ::vdpu::IVDPU* vdpu_{nullptr};
 
     // Supported vector dimensions for VDPU
@@ -93,7 +91,7 @@ class VdpuIndex : public BaseIndex {
         // Check dimension support
         if (!is_dimension_supported()) {
             std::cout
-                    << "[DEBUG][Warning] VDPU only supports 512 and 1024 dimensions, current dim: "
+                    << "[DEBUG][Warning] VDPU only supports 256, 512, 768 and 1024 dimensions, current dim: "
                     << this->d << "\n";
             return;
         }
@@ -125,8 +123,11 @@ class VdpuIndex : public BaseIndex {
             try {
                 vdpu_->setDimension(this->d);
                 vdpu_->setIsCosine(is_similarity_metric(this->metric_type));
-                std::cout << "[DEBUG] VDPU initialized successfully with dimension "
-                      << this->d << " and is cosine: " << std::boolalpha << is_similarity_metric(this->metric_type) << std::noboolalpha << "\n";
+                std::cout
+                        << "[DEBUG] VDPU initialized successfully with dimension "
+                        << this->d << " and is cosine: " << std::boolalpha
+                        << is_similarity_metric(this->metric_type)
+                        << std::noboolalpha << "\n";
             } catch (const std::exception& e) {
                 vdpu_ = nullptr;
                 FAISS_THROW_MSG(
