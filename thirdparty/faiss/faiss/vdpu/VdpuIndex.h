@@ -1,6 +1,7 @@
 #pragma once
 
 #include <faiss/Index.h>
+#include <faiss/impl/FaissAssert.h>
 #include <faiss/vdpu/VdpuConfig.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
@@ -65,10 +66,6 @@ class VdpuIndex : public BaseIndex {
                     "Failed to add vectors to VDPU memory: " +
                     std::string(e.what()));
         }
-    }
-
-    ::vdpu::IVDPU* get_vdpu_interface() const {
-        return vdpu_;
     }
 
    public:

@@ -3,6 +3,7 @@ find_package(glog REQUIRED)
 
 set(VDPU_UNIT_TESTS
     test_vdpu_dis_com
+    test_vdpu_index
     test_vdpu_index_hnsw
 )
 
