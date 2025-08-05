@@ -26,7 +26,9 @@ VdpuIndexHNSW::VdpuIndexHNSW(
 }
 
 DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
-    return get_vdpu_distance_computer();
+    // Note(roydh): Return a new VdpuDistanceComputer instance for external use
+    // This follows the pattern of other Index implementations
+    return new vdpu::VdpuDistanceComputer(this, vdpu_);
 }
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
@@ -120,8 +122,7 @@ std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
     std::vector<std::vector<std::pair<size_t, float>>> results;
     results.resize(queries.size());
 
-    size_t max_thread =
-            std::min(get_vdpu_config().vdpu_max_thread, queries.size());
+    size_t max_thread = std::min(vdpu_config.vdpu_max_thread, queries.size());
     std::vector<std::thread> search_threads(max_thread);
     std::vector<bool> is_thread_running(max_thread, false);
     std::mutex is_thread_running_mutex;

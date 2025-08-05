@@ -6,6 +6,7 @@
 #include <vdpu_interface.h>
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -37,16 +38,10 @@ class VdpuIndex : public BaseIndex {
     // constructor with no arguments is called first, and then init_vdpu() is
     // called to set up the VDPU engine.
     bool init_vdpu() {
-        if (is_vdpu_available()) {
-            std::cout << "[DEBUG][Warning] VDPU already initialized\n";
-            return false;
-        }
-
+        FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
         init_vdpu_engine();
-        if (is_vdpu_available()) {
-            vdpu_distance_computer =
-                    std::make_unique<VdpuDistanceComputer>(this, vdpu_);
-        }
+        vdpu_distance_computer =
+                std::make_unique<VdpuDistanceComputer>(this, vdpu_);
         return is_vdpu_available();
     }
 
@@ -56,7 +51,7 @@ class VdpuIndex : public BaseIndex {
 
     void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx) {
         if (!vdpu_ || !x) {
-            return;
+            FAISS_THROW_MSG("VDPU or x is not initialized");
         }
 
         try {
@@ -72,19 +67,8 @@ class VdpuIndex : public BaseIndex {
         }
     }
 
-    VdpuDistanceComputer* get_vdpu_distance_computer() const {
-        if (vdpu_distance_computer) {
-            return new VdpuDistanceComputer(this, vdpu_);
-        }
-        return nullptr;
-    }
-
     ::vdpu::IVDPU* get_vdpu_interface() const {
         return vdpu_;
-    }
-
-    const vdpu::VdpuConfig& get_vdpu_config() const {
-        return vdpu_config;
     }
 
    public:
@@ -93,6 +77,13 @@ class VdpuIndex : public BaseIndex {
 
    protected:
     ::vdpu::IVDPU* vdpu_{nullptr};
+
+    // Supported vector dimensions for VDPU
+    static constexpr std::array<uint32_t, 4> kSupportedVectorDimSize = {
+            256,
+            512,
+            768,
+            1024};
 
     void init_vdpu_engine() {
         // Check available FPGA cards
@@ -128,10 +119,9 @@ class VdpuIndex : public BaseIndex {
                 vdpu_ = &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset);
             }
         } catch (const std::exception& e) {
-            std::cout << "[DEBUG][Warning] Failed to get VDPU instance: "
-                      << e.what() << "\n";
             vdpu_ = nullptr;
-            return;
+            FAISS_THROW_MSG(
+                    "Failed to get VDPU instance: " + std::string(e.what()));
         }
 
         if (vdpu_) {
@@ -141,9 +131,10 @@ class VdpuIndex : public BaseIndex {
                 std::cout << "[DEBUG] VDPU initialized successfully with dimension "
                       << this->d << " and is cosine: " << std::boolalpha << is_similarity_metric(this->metric_type) << std::noboolalpha << "\n";
             } catch (const std::exception& e) {
-                std::cout << "[DEBUG][Warning] Failed to set VDPU dimension: "
-                          << e.what() << "\n";
                 vdpu_ = nullptr;
+                FAISS_THROW_MSG(
+                        "Failed to set VDPU dimension: " +
+                        std::string(e.what()));
             }
         }
     }
@@ -153,21 +144,20 @@ class VdpuIndex : public BaseIndex {
         try {
             available_fpga = ::vdpu::IVDPU::list_available_fpga();
         } catch (const std::exception& e) {
-            std::cout
-                    << "[DEBUG][Warning] Failed to list available FPGA cards: "
-                    << e.what() << "\n";
-            return {};
+            vdpu_ = nullptr;
+            FAISS_THROW_MSG(
+                    "Failed to list available FPGA cards: " +
+                    std::string(e.what()));
         }
 
-        // Check if configured card indices are available
         for (auto target_vdpu_index : vdpu_config.vdpu_card_index) {
             if (std::find(
                         available_fpga.begin(),
                         available_fpga.end(),
                         target_vdpu_index) == available_fpga.end()) {
-                std::cout << "[DEBUG][Warning] VDPU card " << target_vdpu_index
-                          << " is not available.\n";
-                return {};
+                FAISS_THROW_MSG(
+                        "VDPU card " + std::to_string(target_vdpu_index) +
+                        " is not available.");
             }
         }
 
@@ -175,7 +165,10 @@ class VdpuIndex : public BaseIndex {
     }
 
     bool is_dimension_supported() const {
-        return this->d == 512 || this->d == 1024;
+        return std::find(
+                       kSupportedVectorDimSize.begin(),
+                       kSupportedVectorDimSize.end(),
+                       this->d) != kSupportedVectorDimSize.end();
     }
 
     bool is_config_valid() const {
