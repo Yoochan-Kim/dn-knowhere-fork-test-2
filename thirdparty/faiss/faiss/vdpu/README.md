@@ -12,12 +12,15 @@ faiss/vdpu/
 ├── test/                      # Test directory
 │   ├── test_vdpu_dis_com.cpp    # Unit tests for VDPU distance computer
 │   ├── test_vdpu_index_hnsw.cpp # Integration tests for VDPU Index
+│   ├── test_vdpu_index_flat.cpp # Integration tests for VDPU Flat Index
 │   └── CMakeLists.txt           # Test build configuration
 ├── script/                     # Script directory
 │   └── code_format_correction.sh # Code format correction script
 ├── VdpuConfig.h              # VDPU hardware configuration and parameters
 ├── VdpuIndexHNSW.h           # Faiss-compatible VDPU HNSW Index interface
 ├── VdpuIndexHNSW.cpp         # VDPU HNSW Index implementation
+├── VdpuIndexFlat.h              # VDPU Flat Index interface
+├── VdpuIndexFlat.cpp            # VDPU Flat Index implementation
 ├── CMakeLists.txt            # VDPU module build configuration
 └── .clang_format             # Code formatting configuration
 ```
@@ -39,7 +42,14 @@ faiss/vdpu/
    - Provides configuration and monitoring interfaces
    - Supports multi-query search
 
-3. **Configuration (`VdpuConfig`)**
+3. **Flat Index Interface (`VdpuIndexFlat`)**
+   - VDPU-accelerated flat index for exact nearest neighbor search
+   - Supports both L2 and Inner Product distance metrics
+   - Efficient vector storage and retrieval
+   - Hardware-accelerated distance computation
+   - Compatible with Faiss IndexFlat interface
+
+4. **Configuration (`VdpuConfig`)**
    - Hardware configuration parameters
      * VDPU card selection and management (`vdpu_card_index`)
      * ID set size limits (`vdpu_idset_limit`)
@@ -49,7 +59,7 @@ faiss/vdpu/
      * Logging and debugging options (`log_idset`)
      * Work condition validation (`check_vdpu_work_condition`)
 
-4. **Test Suite (`test/`)**
+5. **Test Suite (`test/`)**
    - Unit Tests (`test_vdpu_dis_com.cpp`)
      * VDPU distance computer initialization
      * Memory management
@@ -62,8 +72,14 @@ faiss/vdpu/
      * Configuration changes
      * Hardware fallback scenarios
      * Search accuracy validation
+   - Flat Index Tests (`test_vdpu_index_flat.cpp`)
+     * Flat index initialization and configuration
+     * Vector addition and storage management
+     * Exact nearest neighbor search validation
+     * Index reset and vector reload functionality
+     * Multi-query search with different distance metrics
 
-5. **Build System**
+6. **Build System**
    - `CMakeLists.txt`: VDPU module build configuration
    - Separate CMakeLists.txt for tests
    - Source and header passing to parent scope
@@ -127,6 +143,14 @@ python run_test.py --clean
    - Vector addition
    - Search accuracy and recall
    - Multi-query search
+
+3. **VdpuIndexFlat Tests** (`test_vdpu_index_flat`)
+   - Flat index initialization with L2 and Inner Product metrics
+   - Vector addition and management
+   - Search accuracy validation
+   - Index reset functionality
+   - Vector reload and verification
+   - Multi-query search with random query vectors
 
 ### Important Notes
 - Verify VDPU device recognition before running tests

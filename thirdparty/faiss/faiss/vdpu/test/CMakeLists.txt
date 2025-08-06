@@ -5,6 +5,7 @@ set(VDPU_UNIT_TESTS
     test_vdpu_dis_com
     test_vdpu_index
     test_vdpu_index_hnsw
+    test_vdpu_index_flat
 )
 
 foreach(test_name ${VDPU_UNIT_TESTS})
