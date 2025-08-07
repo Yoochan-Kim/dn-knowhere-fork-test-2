@@ -8,6 +8,11 @@ set(VDPU_UNIT_TESTS
     test_vdpu_index_flat
 )
 
+if(COV)
+    add_compile_options(--coverage -g -O0)
+    add_link_options(--coverage -g)
+endif()
+
 foreach(test_name ${VDPU_UNIT_TESTS})
   add_executable(${test_name} ${test_name}.cpp)
   target_include_directories(${test_name} PRIVATE

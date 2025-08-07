@@ -19,11 +19,16 @@ def main():
     if args.test:
         run_ctest()
 
+    if args.test and args.coverage:
+        run_coverage()
+
 def check_build_options(args):
     # check if cmake build options are used with build
     if not args.build:
         if args.debug:
             raise RuntimeError("--debug compile option must be used with --build")
+        if args.coverage:
+            raise RuntimeError("--coverage compile option must be used with --build and --vdpu_mockup and --test")
         if args.asan:
             raise RuntimeError("--asan compile option must be used with --build and --debug")
         if args.tsan:
@@ -38,6 +43,10 @@ def check_build_options(args):
             raise RuntimeError("--vdpu_driver_git_repo compile option must be used with --build")
         if args.vdpu_driver_git_tag:
             raise RuntimeError("--vdpu_driver_git_tag compile option must be used with --build")
+
+    if args.coverage:
+        if not args.vdpu_mockup or not args.test:
+            raise RuntimeError("--coverage compile option must be used with --build and --vdpu_mockup")
 
 def run_ctest():
     cwd = os.getcwd()
@@ -66,6 +75,9 @@ def run_cmake(args):
         cmake_arg += '-DASAN=ON '
     if args.tsan:
         cmake_arg += '-DTSAN=ON '
+    if args.coverage:
+        # Enable coverage flags for SonarQube code coverage analysis
+        cmake_arg += '-DCOV=ON -DCMAKE_CXX_FLAGS="--coverage" '
     if args.vdpu_mockup:
         cmake_arg += '-DVDPU_MOCKUP=ON '
     if args.vdpu_driver_git_repo:
@@ -86,6 +98,44 @@ def reset_dirs():
             print("Warning: retry remove build/Testing dir with sudo, the dir is made by sudo ctest for vdpu test.")
             # REMOVE build/Testing made by sudo
             subprocess.run('sudo rm -rf build', shell=True, check=True)
+    if os.path.exists('coverage'):
+        subprocess.run('rm -rf coverage', shell=True, check=True)
+
+def run_coverage():
+    ignore_regex = ".*test.*"
+    print('Run Test Coverage')
+    
+    # Create coverage directory
+    os.makedirs('coverage', exist_ok=True)
+    
+    # Common gcovr options
+    common_options = [
+        'gcovr',
+        '--root=.',
+        '--filter=faiss/vdpu/.*',
+        '--exclude=' + ignore_regex,
+        '--exclude-unreachable-branches',
+        '--exclude-throw-branches'
+    ]
+    
+    # Generate HTML coverage report
+    print("Generating HTML coverage report...")
+    subprocess.run([
+        *common_options,
+        '--html-details',
+        '--output=coverage/coverage.html'
+    ], check=True)
+    
+    # Generate SonarQube-compatible XML coverage report
+    print("Generating XML coverage report for SonarQube...")
+    subprocess.run([
+        *common_options,
+        '--sonarqube',
+        '--output=coverage/coverage.xml'
+    ], check=True)
+    
+    print("Coverage reports generated in coverage/ directory")
+
 
 def parse_argument():
     parser = argparse.ArgumentParser()
@@ -98,6 +148,7 @@ def parse_argument():
     build_options.add_argument("--debug", help="enable the DEBUG macro", action="store_true")
     build_options.add_argument("--asan", help="enable address sanitizer", action="store_true")
     build_options.add_argument("--tsan", help="enable thread sanitizer", action="store_true")
+    build_options.add_argument("--coverage", help="add coverage flag to compiler and run llvm-cov to get the test coverage of tests.", action="store_true")
     build_options.add_argument("--vdpu_mockup", help="add vdpu mockup for coverage test", action="store_true")
     build_options.add_argument("--vdpu_driver_git_repo", type=str, help="custom git repo url for vdpu_driver")
     build_options.add_argument("--vdpu_driver_git_tag", type=str, help="custom git tag (branch or commit SHA) for vdpu_driver")
