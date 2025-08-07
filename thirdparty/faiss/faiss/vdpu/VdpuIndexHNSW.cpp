@@ -163,11 +163,16 @@ std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
                 is_thread_running[i] = false;
             });
             ++current_query_index;
+            if (current_query_index >= queries.size()) {
+                break;
+            }
         }
     }
 
     for (auto& thread : search_threads) {
-        thread.join();
+        if (thread.joinable()) {
+            thread.join();
+        }
     }
 
     return results;
