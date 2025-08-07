@@ -24,6 +24,10 @@ def check_build_options(args):
     if not args.build:
         if args.debug:
             raise RuntimeError("--debug compile option must be used with --build")
+        if args.asan:
+            raise RuntimeError("--asan compile option must be used with --build and --debug")
+        if args.tsan:
+            raise RuntimeError("--tsan compile option must be used with --build and --debug")
         if args.vdpu_mockup:
             raise RuntimeError("--vdpu_mockup compile option must be used with --build")
         if args.rt_utils_git_repo:
@@ -58,6 +62,10 @@ def run_cmake(args):
     cmake_arg = 'cmake -S . -B build '
     if args.debug:
         cmake_arg += '-DDEBUG=ON '
+    if args.asan:
+        cmake_arg += '-DASAN=ON '
+    if args.tsan:
+        cmake_arg += '-DTSAN=ON '
     if args.vdpu_mockup:
         cmake_arg += '-DVDPU_MOCKUP=ON '
     if args.vdpu_driver_git_repo:
@@ -88,6 +96,8 @@ def parse_argument():
 
     build_options = parser.add_argument_group('build', 'build options must be used with \'--build\'')
     build_options.add_argument("--debug", help="enable the DEBUG macro", action="store_true")
+    build_options.add_argument("--asan", help="enable address sanitizer", action="store_true")
+    build_options.add_argument("--tsan", help="enable thread sanitizer", action="store_true")
     build_options.add_argument("--vdpu_mockup", help="add vdpu mockup for coverage test", action="store_true")
     build_options.add_argument("--vdpu_driver_git_repo", type=str, help="custom git repo url for vdpu_driver")
     build_options.add_argument("--vdpu_driver_git_tag", type=str, help="custom git tag (branch or commit SHA) for vdpu_driver")

@@ -133,6 +133,19 @@ if(VDPU_MOCKUP)
   add_compile_definitions(VDPU_MOCKUP)
 endif()
 
+if (DEBUG)
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g")
+  if(ASAN)
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address")
+    message(STATUS "Address sanitizer enabled.")
+  endif()
+
+  if(TSAN)
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=thread")
+    message(STATUS "Thread sanitizer enabled.")
+  endif()
+endif()
+
 add_subdirectory(faiss)
 
 if(FAISS_ENABLE_VDPU)
