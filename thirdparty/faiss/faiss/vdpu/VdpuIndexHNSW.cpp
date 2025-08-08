@@ -56,50 +56,38 @@ void VdpuIndexHNSW::search(
     }
 
     // setup search parameter
-    SearchParametersVdpu search_parameter;
+    vdpu::VdpuIndexParameters vdpu_params;
+
     if (params != nullptr) {
+        vdpu_params.sel = params->sel;
         // copy params to search_parameter if params is not nullptr
-        if (dynamic_cast<const SearchParametersVdpu*>(params) != nullptr) {
-            search_parameter =
-                    *dynamic_cast<const SearchParametersVdpu*>(params);
+        if (dynamic_cast<const SearchParametersHnswVdpu*>(params) != nullptr) {
+            auto search_parameter =
+                    *dynamic_cast<const SearchParametersHnswVdpu*>(params);
+            vdpu_params.hnsw.ef_search = search_parameter.efSearch;
+            vdpu_params.hnsw.check_relative_distance =
+                    search_parameter.check_relative_distance;
+            vdpu_params.hnsw.k_alpha = search_parameter.kAlpha;
         } else {
-            search_parameter.sel = params->sel;
-            search_parameter.efSearch = hnsw.efSearch;
-            search_parameter.check_relative_distance =
-                    hnsw.check_relative_distance;
+            vdpu_params.hnsw.ef_search = hnsw.efSearch;
+            vdpu_params.hnsw.check_relative_distance = hnsw.check_relative_distance;
         }
     } else { // use default value
-        search_parameter.efSearch = hnsw.efSearch;
-        search_parameter.check_relative_distance = hnsw.check_relative_distance;
-        search_parameter.sel = nullptr;
+        vdpu_params.hnsw.ef_search = hnsw.efSearch;
+        vdpu_params.hnsw.check_relative_distance = hnsw.check_relative_distance;
     }
-    search_parameter.k = k;
+    vdpu_params.k = k;
 
-    // convert C style to C++ STD
-    std::vector<std::vector<std::vector<float>>> queries;
-    for (size_t i = 0; i < n; ++i) {
-        queries.push_back(std::vector<std::vector<float>>(
-                1,
-                std::vector<float>(
-                        x + i * storage->d, x + (i + 1) * storage->d)));
-    }
-
-    auto start_time = std::chrono::high_resolution_clock::now();
-    auto result = hnsw_search_dispatch(queries, search_parameter);
-    // Copy results to faiss interface arrays for compatibility between faiss
-    // and vdpu
-    for (size_t i = 0; i < n; ++i) {
-        for (size_t j = 0; j < k; ++j) {
-            distances[i * k + j] = result[i][j].second;
-            labels[i * k + j] = result[i][j].first;
-        }
-    }
-    auto end_time = std::chrono::high_resolution_clock::now();
-    std::cout << "[DEBUG] VDPU search DONE\n search time: "
-              << std::chrono::duration_cast<std::chrono::milliseconds>(
-                         end_time - start_time)
-                         .count()
-              << "ms\n search result size: " << result.size() << "\n";
+    search_thread_dispatcher(
+            n,
+            x,
+            distances,
+            labels,
+            vdpu_params,
+            [this](const std::vector<float>& query_vector,
+                   const vdpu::VdpuIndexParameters& vdpu_params_in) {
+                return hnsw_search_single_query(query_vector, vdpu_params_in);
+            });
 }
 
 void VdpuIndexHNSW::reset() {
@@ -108,87 +96,18 @@ void VdpuIndexHNSW::reset() {
     // Reset VDPU state if needed
 }
 
-// search 2
-/**
- * @brief Search multiple queries in parallel
- * @param queries Query vectors
- * @param params Search parameters
- * @return Result vector with size of query_count
- */
-std::vector<std::vector<std::pair<size_t, float>>> VdpuIndexHNSW::
-        hnsw_search_dispatch(
-                const std::vector<std::vector<std::vector<float>>>& queries,
-                const SearchParametersVdpu& params) const {
-    std::vector<std::vector<std::pair<size_t, float>>> results;
-    results.resize(queries.size());
-
-    size_t max_thread = std::min(vdpu_config.vdpu_max_thread, queries.size());
-    std::vector<std::thread> search_threads(max_thread);
-    std::vector<bool> is_thread_running(max_thread, false);
-    std::mutex is_thread_running_mutex;
-    std::mutex results_mutex;
-    std::mutex queries_mutex;
-
-    size_t current_query_index = 0;
-    while (current_query_index < queries.size()) {
-        for (size_t i = 0; i < max_thread; ++i) {
-            if (is_thread_running[i]) {
-                continue;
-            }
-            if (search_threads[i].joinable()) {
-                search_threads[i].join();
-            }
-            is_thread_running[i] = true;
-            search_threads[i] = std::thread([&, i, current_query_index]() {
-                std::vector<float> query_vector;
-                {
-                    std::lock_guard<std::mutex> lock(queries_mutex);
-                    query_vector = queries[current_query_index][0];
-                }
-                auto single_query_result =
-                        hnsw_search_single_query(query_vector, params);
-                while (single_query_result.size() > params.k) {
-                    single_query_result.pop();
-                }
-                for (int j = params.k - 1; j >= 0; --j) {
-                    {
-                        std::lock_guard<std::mutex> lock(results_mutex);
-                        results[current_query_index].emplace_back(
-                                single_query_result.top().second,
-                                single_query_result.top().first);
-                    }
-                    single_query_result.pop();
-                }
-                std::lock_guard<std::mutex> lock(is_thread_running_mutex);
-                is_thread_running[i] = false;
-            });
-            ++current_query_index;
-            if (current_query_index >= queries.size()) {
-                break;
-            }
-        }
-    }
-
-    for (auto& thread : search_threads) {
-        if (thread.joinable()) {
-            thread.join();
-        }
-    }
-
-    return results;
-}
-
 // search 3 (formal HNSW::search)
-std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::
+std::vector<std::pair<float, size_t>> VdpuIndexHNSW::
         hnsw_search_single_query(
                 const std::vector<float>& query_vector,
-                const SearchParametersVdpu& params) const {
+                const vdpu::VdpuIndexParameters& params) const {
     if (hnsw.entry_point == -1) {
         std::cout << "entry_point가 -1\n";
-        std::priority_queue<std::pair<float, size_t>> dummy;
+        std::vector<std::pair<float, size_t>> dummy;
         return dummy;
     }
 
+    std::priority_queue<std::pair<float, size_t>> search_layer_result;
     if (hnsw.upper_beam == 1) { // number of entry points for each level
         size_t nearest_vector_index =
                 hnsw.entry_point; // highest level entry point
@@ -198,12 +117,10 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::
         }
         std::queue<size_t> candidates;
         candidates.push(nearest_vector_index);
-        auto search_layer_result =
+        search_layer_result =
                 search_layer(query_vector, 0, candidates, params);
-        return search_layer_result;
     } else {
         std::queue<size_t> candidates;
-        std::priority_queue<std::pair<float, size_t>> search_layer_result;
         candidates.push(hnsw.entry_point); // highest level entry point
         for (int level = hnsw.max_level; level >= 0; --level) {
             search_layer_result =
@@ -221,8 +138,16 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::
                 search_layer_result.pop();
             }
         }
-        return search_layer_result;
     }
+    std::vector<std::pair<float, size_t>> result;
+    while (!search_layer_result.empty()) {
+        auto result_pair = search_layer_result.top();
+        result.push_back(std::make_pair(result_pair.first, result_pair.second));
+        search_layer_result.pop();
+    }
+    std::reverse(result.begin(), result.end());
+    result.resize(std::min(result.size(), params.k));
+    return result;
 }
 
 // search 4
@@ -265,11 +190,11 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
         const std::vector<float>& query_vector,
         const size_t search_level,
         std::queue<size_t>& candidates,
-        const SearchParametersVdpu& params) const {
+        const vdpu::VdpuIndexParameters& params) const {
     std::priority_queue<std::pair<float, size_t>> top_candidates;
 
     bool is_distance_based_stop = false;
-    size_t ef_search = params.efSearch;
+    size_t ef_search = params.hnsw.ef_search;
 
     std::vector<bool> node_visited(storage->ntotal, false);
     std::vector<bool> node_calculated(storage->ntotal, false);
@@ -292,7 +217,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
     float accumulated_alpha = 0.0f;
 
     while (candidates.size() > 0) {
-        if (params.use_all_candidates_for_search) {
+        if (params.hnsw.use_all_candidates_for_search) {
             vdpu_calculate_index = get_index_of_neighbors_from_all_candidates(
                     candidates,
                     search_level,
@@ -300,7 +225,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
                     node_visited,
                     params,
                     accumulated_alpha);
-        } else if (params.use_minimum_index_of_neighbors) { // calculate minimum
+        } else if (params.hnsw.use_minimum_index_of_neighbors) { // calculate minimum
                                                             // count of
                                                             // neighbors;
             vdpu_calculate_index =
@@ -367,7 +292,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors(
         const size_t node_id,
         const size_t search_level,
         std::vector<bool>& is_calculated,
-        const SearchParametersVdpu& params,
+        const vdpu::VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> neighbors_index;
     size_t begin, end;
@@ -381,7 +306,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors(
         }
 
         if (params.sel && !params.sel->is_member(hnsw.neighbors[i])) {
-            accumulated_alpha += params.kAlpha;
+            accumulated_alpha += params.hnsw.k_alpha;
             if (accumulated_alpha < 1.0f) {
                 continue;
             }
@@ -399,7 +324,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors_from_all_candidates(
         const size_t search_level,
         std::vector<bool>& is_calculated,
         std::vector<bool>& is_visited,
-        const SearchParametersVdpu& params,
+        const vdpu::VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> all_neighbors_index;
     std::vector<size_t> neighbors_index;
@@ -430,7 +355,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_next_hop_neighbors(
         std::vector<bool>& is_calculated,
         std::vector<bool>& is_visited,
         const size_t last_hop_start_index,
-        const SearchParametersVdpu& params,
+        const vdpu::VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> next_hop_neighbors_index;
     for (size_t i = last_hop_start_index; i < vdpu_calculate_index.size();
@@ -460,9 +385,9 @@ std::vector<size_t> VdpuIndexHNSW::
                 const size_t search_level,
                 std::vector<bool>& is_calculated,
                 std::vector<bool>& is_visited,
-                const SearchParametersVdpu& params,
+                const vdpu::VdpuIndexParameters& params,
                 float& accumulated_alpha) const {
-    const size_t minimum_count = params.minimum_count;
+    const size_t minimum_count = params.hnsw.minimum_count;
     std::vector<size_t> minimum_index_of_neighbors;
     std::vector<size_t> neighbors_index;
     while (minimum_index_of_neighbors.size() < minimum_count &&

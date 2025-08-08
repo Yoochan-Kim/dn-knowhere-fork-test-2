@@ -29,11 +29,10 @@ class VdpuIndexFlat : public vdpu::VdpuIndex<Index> {
     
 
    private:
-    static constexpr std::size_t kMaxThread = 4; // NOTE: temporary implementation
     static constexpr std::size_t kChunkSize = 1000; // NOTE: temporary implementation
 
-    std::vector<std::pair<float, size_t>> search(
+    std::vector<std::pair<float, size_t>> search_single_query(
             const std::vector<float>& query_vector,
-            size_t k) const;
+            const vdpu::VdpuIndexParameters& params) const;
 };
 } // namespace faiss

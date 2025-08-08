@@ -25,6 +25,53 @@ faiss/vdpu/
 └── .clang_format             # Code formatting configuration
 ```
 
+VdpuIndexHNSW search parameter's hierarchy
+```mermaid
+classDiagram
+    class SearchParameters {
+        <<abstract>>
+        +IDSelector* sel
+        +~SearchParameters()
+    }
+    
+    class SearchParametersHNSW {
+        +int efSearch
+        +bool check_relative_distance
+        +~SearchParametersHNSW()
+    }
+    
+    class SearchParametersHNSWWrapper {
+        +HNSWStats* hnsw_stats
+        +float kAlpha
+        +~SearchParametersHNSWWrapper()
+    }
+    
+    class SearchParametersHnswVdpu {
+        +size_t k
+        +bool use_all_candidates_for_search
+        +bool use_minimum_index_of_neighbors
+        +size_t minimum_count
+        +~SearchParametersHnswVdpu()
+    }
+    
+    class VdpuIndexParameters {
+        +IDSelector* sel
+        +size_t k
+        +bool use_all_candidates_for_search
+        +bool use_minimum_index_of_neighbors
+        +size_t minimum_count
+        +size_t ef_search
+        +bool check_relative_distance
+        +float k_alpha
+    }
+    
+    SearchParameters <|-- SearchParametersHNSW : extends
+    SearchParametersHNSW <|-- SearchParametersHNSWWrapper : extends
+    SearchParametersHNSWWrapper <|-- SearchParametersHnswVdpu : extends
+    
+    SearchParametersHnswVdpu --> VdpuIndexParameters : value copy (parameter mapping)
+```
+
 ### Key Components
 
 1. **Core Implementation (`impl/`)**

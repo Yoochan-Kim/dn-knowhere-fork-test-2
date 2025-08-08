@@ -161,7 +161,7 @@ class VdpuIndexHnswSearchRecallTest
             const float* query_data,
             std::vector<faiss::idx_t>& test_labels,
             std::vector<float>& test_distances,
-            const SearchParametersVdpu& params) {
+            const SearchParametersHnswVdpu& params) {
         test_labels.resize(K * num_queries_param);
         test_distances.resize(K * num_queries_param);
 
@@ -236,7 +236,7 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
 
     auto params = GetParam();
 
-    SearchParametersVdpu search_params;
+    SearchParametersHnswVdpu search_params;
     search_params.use_all_candidates_for_search = params.use_all_candidates;
     search_params.use_minimum_index_of_neighbors = params.use_min_index;
     search_params.minimum_count = params.min_count;

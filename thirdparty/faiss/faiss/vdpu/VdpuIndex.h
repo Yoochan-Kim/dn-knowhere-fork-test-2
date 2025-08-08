@@ -15,8 +15,24 @@
 namespace faiss {
 namespace vdpu {
 
+struct VdpuIndexParameters {
+    IDSelector* sel = nullptr;
+    size_t k = 1;
+    struct Hnsw {
+        bool use_all_candidates_for_search = true;
+        bool use_minimum_index_of_neighbors = false;
+        size_t minimum_count = 1000;
+        std::size_t ef_search = 200;
+        bool check_relative_distance = false;
+        float k_alpha = 0.0f;
+    } hnsw;
+};
+
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
+   private:
+    static constexpr std::size_t kMaxThread = 4;
+
    public:
     VdpuIndex() : BaseIndex(), vdpu_config(), vdpu_(nullptr) {}
 
@@ -68,7 +84,6 @@ class VdpuIndex : public BaseIndex {
         }
     }
 
-   public:
     vdpu::VdpuConfig vdpu_config;
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
     ::vdpu::IVDPU* vdpu_{nullptr};
@@ -173,7 +188,53 @@ class VdpuIndex : public BaseIndex {
         return vdpu_config.check_vdpu_work_condition(
                 vdpu_config.vdpu_min_idset_size);
     }
-};
 
+    void search_thread_dispatcher(
+            idx_t num_queries,
+            const float* query_vectors,
+            float* distances_ptr,
+            idx_t* labels_ptr,
+            const VdpuIndexParameters& params,
+            std::function<std::vector<std::pair<float, size_t>>(
+                    const std::vector<float>&,
+                    const VdpuIndexParameters&)> search_function) const {
+        std::vector<std::thread> search_threads;
+        std::mutex result_write_mutex;
+
+
+        std::size_t query_size_per_thread = num_queries / kMaxThread;
+
+        for (std::size_t i = 0; i < kMaxThread; ++i) {
+            std::size_t start_idx = i * query_size_per_thread;
+            std::size_t end_idx = start_idx + query_size_per_thread;
+            if (i == kMaxThread - 1) {
+                end_idx = num_queries;
+            }
+
+            search_threads.emplace_back([&, start_idx, end_idx]() {
+                for (std::size_t j = start_idx; j < end_idx; ++j) {
+                    std::vector<float> query_vector(
+                            query_vectors + j * this->d,
+                            query_vectors + (j + 1) * this->d);
+                    auto result = search_function(query_vector, params);
+                    {
+                        std::lock_guard lock(result_write_mutex);
+                        for (std::size_t k = 0; k < result.size(); ++k) {
+                            distances_ptr[j * params.k + k] = result[k].first;
+                            labels_ptr[j * params.k + k] = result[k].second;
+                        }
+                    }
+                }
+            });
+        }
+
+        // wait for all threads to finish
+        for (auto& thread : search_threads) {
+            if (thread.joinable()) {
+                thread.join();
+            }
+        }
+    }
+}; // VdpuIndex
 } // namespace vdpu
 } // namespace faiss

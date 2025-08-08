@@ -2954,12 +2954,12 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         if(is_cosine) {
             hnsw_search_params = std::make_unique<knowhere::SearchParametersHNSWWrapper>();
         } else {
-            hnsw_search_params = std::make_unique<faiss::SearchParametersVdpu>();
+            hnsw_search_params = std::make_unique<faiss::SearchParametersHnswVdpu>();
             /* NOTE(yoochan.kim): 
              * To configure VDPU-related settings, this code downcasts hnsw_search_params, modifies the values, and then upcasts again.
              * Once VdpuIndexHNSW implementation can handle "cosine", we may not need to handle is_cosine logic separately, so this part will be changed.
              * Related Jira ticket: https://dnotitia.atlassian.net/browse/RT-924 */
-            std::unique_ptr<faiss::SearchParametersVdpu> vdpu_search_params(static_cast<faiss::SearchParametersVdpu*>(hnsw_search_params.release()));
+            std::unique_ptr<faiss::SearchParametersHnswVdpu> vdpu_search_params(static_cast<faiss::SearchParametersHnswVdpu*>(hnsw_search_params.release()));
             vdpu_search_params->use_all_candidates_for_search = hnsw_cfg.use_all_candidates_for_search.value();
             vdpu_search_params->use_minimum_index_of_neighbors = hnsw_cfg.use_minimum_index_of_neighbors.value();
             vdpu_search_params->minimum_count = hnsw_cfg.minimum_count.value();

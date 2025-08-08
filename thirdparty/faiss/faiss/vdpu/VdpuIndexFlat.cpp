@@ -6,6 +6,8 @@
 #include <queue>
 #include <algorithm>
 #include "knowhere/utils.h"
+#include "faiss/vdpu/VdpuConfig.h"
+#include <algorithm>
 
 namespace faiss {
 VdpuIndexFlat::VdpuIndexFlat(
@@ -33,51 +35,20 @@ void VdpuIndexFlat::search(
         float* distances_ptr,
         idx_t* labels_ptr,
         const SearchParameters* params) const {
-    std::vector<std::thread> search_threads(kMaxThread);
-    std::vector<bool> is_thread_running(kMaxThread, false);
-    std::mutex is_thread_running_mutex;
-    std::mutex result_mutex;
 
-    size_t current_query_index = 0;
-    while (current_query_index < num_queries) {
-        for (auto i = 0; i < kMaxThread; ++i) {
-            if (is_thread_running[i]) {
-                continue;
-            }
-            if (search_threads[i].joinable()) {
-                search_threads[i].join();
-            }
-            is_thread_running[i] = true;
-            search_threads[i] = std::thread([&, i, current_query_index]() {
-                std::vector<float> query_vector(
-                        query_vectors + current_query_index * d,
-                        query_vectors + (current_query_index + 1) * d);
 
-                auto result = search(query_vector, k);
-                {
-                    std::lock_guard<std::mutex> lock(result_mutex);
-                    for (auto j = 0; j < result.size(); ++j) {
-                        distances_ptr[current_query_index * k + j] =
-                                result[j].first;
-                        labels_ptr[current_query_index * k + j] =
-                                result[j].second;
-                    }
-                }
-                std::lock_guard<std::mutex> lock(is_thread_running_mutex);
-                is_thread_running[i] = false;
+        vdpu::VdpuIndexParameters vdpu_params;
+        vdpu_params.k = k;
+    
+    search_thread_dispatcher(
+            num_queries,
+            query_vectors,
+            distances_ptr,
+            labels_ptr,
+            vdpu_params,
+            [this](const std::vector<float>& query_vector, const vdpu::VdpuIndexParameters& vdpu_params_in) {
+                return search_single_query(query_vector, vdpu_params_in);
             });
-            ++current_query_index;
-            if (current_query_index >= num_queries) {
-                break;
-            }
-        }
-    }
-
-    for (auto& thread : search_threads) {
-        if (thread.joinable()) {
-            thread.join();
-        }
-    }
 }
 
 void VdpuIndexFlat::reset() {
@@ -86,9 +57,9 @@ void VdpuIndexFlat::reset() {
     vectors.shrink_to_fit(); // 메모리 해제
 }
 
-std::vector<std::pair<float, size_t>> VdpuIndexFlat::search(
+std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
         const std::vector<float>& query_vector,
-        size_t k) const {
+        const vdpu::VdpuIndexParameters& params) const {
 
     std::priority_queue<
             std::pair<float, size_t>,
@@ -105,11 +76,11 @@ std::vector<std::pair<float, size_t>> VdpuIndexFlat::search(
                 vdpu_distance_computer->calculate_distance(
                         query_vector, indices);
 
-        for (auto i = 0; i < std::min(k, results.size()); ++i) {
+        for (auto i = 0; i < std::min(params.k, results.size()); ++i) {
             result_queue.push(
                     std::make_pair(results[i].second, results[i].first));
         }
-        while (result_queue.size() > k) {
+        while (result_queue.size() > params.k) {
             result_queue.pop();
         }
     }
@@ -120,7 +91,6 @@ std::vector<std::pair<float, size_t>> VdpuIndexFlat::search(
         result.push_back(std::make_pair(result_pair.first, result_pair.second));
         result_queue.pop();
     }
-
     return result;
 }
 
