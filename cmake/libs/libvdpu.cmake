@@ -69,11 +69,10 @@ target_include_directories(vdpu_faiss PRIVATE
 
 if(VDPU_USE_MOCKUP)
   message(STATUS "VDPU_MOCKUP is enabled. Mockup VDPU will be used.")
-  target_compile_definitions(vdpu_faiss PRIVATE VDPU_MOCKUP FINTEGER=int)
-else()
-  target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
+  add_compile_definitions(VDPU_MOCKUP)
 endif()
 
+target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
 target_compile_options(vdpu_faiss PRIVATE -msse4.2 -mpopcnt)
 
 if(TARGET vdpu)
