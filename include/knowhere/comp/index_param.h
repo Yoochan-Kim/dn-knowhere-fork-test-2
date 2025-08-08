@@ -189,9 +189,11 @@ constexpr const char* DROP_RATIO_SEARCH = "drop_ratio_search";
 // RaBitQ Params
 constexpr const char* RABITQ_QUERY_BITS = "rbq_bits_query";
 
-// VDPU HNSW Params
+// VDPU Params
 constexpr const char* VDPU_SW_RESET = "vdpu_sw_reset";  
 constexpr const char* VDPU_CARD_INDEX = "vdpu_card_index";
+
+// VDPU HNSW Params
 constexpr const char* USE_ALL_CANDIDATES_FOR_SEARCH = "use_all_candidates_for_search";
 constexpr const char* USE_MINIMUM_INDEX_OF_NEIGHBORS = "use_minimum_index_of_neighbors";
 constexpr const char* MINIMUM_COUNT = "minimum_count";

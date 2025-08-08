@@ -13,10 +13,10 @@
 #define FAISS_HNSW_CONFIG_H
 
 #include "index/hnsw/base_hnsw_config.h"
+#include "index/vdpu/faiss_vdpu_config.h"
 #include "knowhere/comp/index_param.h"
 #include "knowhere/config.h"
 #include "knowhere/tolower.h"
-#include "faiss/vdpu/VdpuConfig.h"
 
 namespace knowhere {
 
@@ -250,21 +250,15 @@ class FaissHnswPrqConfig : public FaissHnswConfig {
 class FaissVdpuHnswConfig : public FaissHnswConfig {
  public:
     // VDPU configuration parameters
-    CFG_BOOL vdpu_sw_reset;
-    CFG_STRING vdpu_card_index; // note(yoochan.kim): A CFG_INT container s.t. CFG_VECTOR_INT dosen't be support in knowhere, so we use CFG_STRING a string that can be parsed into a vector of integers to store indices
+    VDPU_CONFIG_FIELDS
+    
+    // VDPU HNSW configuration parameters
     CFG_BOOL use_all_candidates_for_search;
     CFG_BOOL use_minimum_index_of_neighbors;
     CFG_INT minimum_count;
 
     KNOHWERE_DECLARE_CONFIG(FaissVdpuHnswConfig) {
-        KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_sw_reset)
-            .description("Flag for software reset of VDPU")
-            .set_default(false)
-            .for_train();
-        KNOWHERE_CONFIG_DECLARE_FIELD(vdpu_card_index)
-            .description("VDPU card indices to use")
-            .set_default("") // vdpu_interface can select appopriate vdpu card index automatically
-            .for_train();
+        VDPU_CONFIG_DECLARE
         KNOWHERE_CONFIG_DECLARE_FIELD(use_all_candidates_for_search)
             .description("Use all candidates for search")
             .set_default(false)
@@ -278,20 +272,8 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             .set_default(1000)
             .for_search();
     }
-
-    faiss::vdpu::VdpuConfig 
-    getVdpuConfig() const {
-        faiss::vdpu::VdpuConfig config;
-        
-        config.log_idset = false;
-        config.vdpu_sw_reset = vdpu_sw_reset.value();
-        config.vdpu_min_idset_size = 0;
-
-        // Parse the vdpu_card_index string into a vector of size_t
-        config.vdpu_card_index = parseCardIndices();
-        
-        return config; // RVO
-    }
+    
+    VDPU_GET_CONFIG_METHOD
 
     Status
     CheckAndAdjust(PARAM_TYPE param_type, std::string* err_msg) override {
@@ -310,41 +292,6 @@ class FaissVdpuHnswConfig : public FaissHnswConfig {
             }
         }
         return Status::success;
-    }
- private:
-    /*
-    * NOTE(yoochan.kim)
-    * Complex input validation is needed because users may provide invalid vdpu card index formats. 
-    * This validation logic can be separated in the future.
-    */
-    std::vector<size_t> parseCardIndices() const {
-        std::vector<size_t> indices;
-        const std::string& str = vdpu_card_index.value_or("");
-        std::istringstream ss(str);
-        std::string token;
-        
-        while (std::getline(ss, token, ',')) {
-            token.erase(std::remove_if(token.begin(), token.end(), ::isspace), token.end());
-            
-            if (token.empty()) {
-                continue;
-            }
-            
-            try {
-                size_t value = std::stoull(token);
-                indices.push_back(value);
-            } catch (const std::invalid_argument& e) {
-                LOG_KNOWHERE_WARNING_ << "Invalid card index format: " << token;
-                // TODO(yoochan.kim): Consider throwing exception instead of skipping invalid tokens
-                // KNOWHERE_THROW_FMT("Invalid card index format: %s", token.c_str());
-            } catch (const std::out_of_range& e) {
-                LOG_KNOWHERE_WARNING_ << "Card index out of range: " << token;
-                // TODO(yoochan.kim): Consider throwing exception instead of skipping out-of-range tokens
-                // KNOWHERE_THROW_FMT("Card index out of range: %s", token.c_str());
-            }
-        }
-        
-        return indices;
     }
 };
 

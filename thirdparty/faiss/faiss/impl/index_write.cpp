@@ -1026,7 +1026,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         }
         if (h == fourcc("IHNv")) {
             auto idx_vdpu_hnsw = dynamic_cast<const VdpuIndexHNSW*>(idxhnsw);
-            WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_idset_limit);
             WRITE1(idx_vdpu_hnsw->vdpu_config.log_idset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);

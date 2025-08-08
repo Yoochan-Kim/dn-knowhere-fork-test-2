@@ -1408,7 +1408,6 @@ Index* read_index(IOReader* f, int io_flags) {
         }
         if (h == fourcc("IHNv")) {
             auto idx_vdpu_hnsw = dynamic_cast<VdpuIndexHNSW*>(idxhnsw);
-            READ1(idx_vdpu_hnsw->vdpu_config.vdpu_idset_limit);
             READ1(idx_vdpu_hnsw->vdpu_config.log_idset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
