@@ -6,6 +6,7 @@ set(VDPU_UNIT_TESTS
     test_vdpu_index
     test_vdpu_index_hnsw
     test_vdpu_index_flat
+    test_vdpu_index_ivfflat
 )
 
 if(COV)
