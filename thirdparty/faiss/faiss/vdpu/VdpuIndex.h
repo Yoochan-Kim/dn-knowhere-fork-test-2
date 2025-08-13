@@ -28,6 +28,14 @@ struct VdpuIndexParameters {
     } hnsw;
 };
 
+struct VdpuDeleter {
+    void operator()(::vdpu::IVDPU* vdpu) const {
+        if (vdpu) {
+            vdpu->destroyInstance();
+        }
+    }
+};
+
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
    private:
@@ -44,12 +52,6 @@ class VdpuIndex : public BaseIndex {
         init_vdpu();
     }
 
-    virtual ~VdpuIndex() {
-        if (vdpu_) {
-            vdpu_->destroyInstance();
-        }
-    }
-
     // Initialize VDPU engine and distance computer
     // This method is separated from the constructor because in deserialization,
     // constructor with no arguments is called first, and then init_vdpu() is
@@ -58,7 +60,7 @@ class VdpuIndex : public BaseIndex {
         FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
         init_vdpu_engine();
         vdpu_distance_computer =
-                std::make_unique<VdpuDistanceComputer>(this, vdpu_);
+                std::make_unique<VdpuDistanceComputer>(this, vdpu_.get());
         return is_vdpu_available();
     }
 
@@ -86,7 +88,7 @@ class VdpuIndex : public BaseIndex {
 
     vdpu::VdpuConfig vdpu_config;
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
-    ::vdpu::IVDPU* vdpu_{nullptr};
+    std::unique_ptr<::vdpu::IVDPU, VdpuDeleter> vdpu_{nullptr};
 
     // Supported vector dimensions for VDPU
     static constexpr std::array<uint32_t, 4> kSupportedVectorDimSize = {
@@ -123,10 +125,10 @@ class VdpuIndex : public BaseIndex {
         // Initialize VDPU interface
         try {
             if (!vdpu_config.vdpu_card_index.empty()) {
-                vdpu_ = &::vdpu::IVDPU::getInstance(
-                        vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset);
+                vdpu_.reset(&::vdpu::IVDPU::getInstance(
+                        vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset));
             } else {
-                vdpu_ = &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset);
+                vdpu_.reset(&::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset));
             }
         } catch (const std::exception& e) {
             vdpu_ = nullptr;
