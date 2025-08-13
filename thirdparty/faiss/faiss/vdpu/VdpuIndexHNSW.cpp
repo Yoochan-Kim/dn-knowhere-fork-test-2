@@ -28,6 +28,8 @@ VdpuIndexHNSW::VdpuIndexHNSW(
 DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
     // Note(roydh): Return a new VdpuDistanceComputer instance for external use
     // This follows the pattern of other Index implementations
+    // Also, sonarqube suggests to avoid returning a raw pointer,
+    // but in this case, we follow the existing pattern in Faiss for compatibility.
     return new vdpu::VdpuDistanceComputer(this, vdpu_.get());
 }
 
