@@ -189,15 +189,14 @@ class VdpuIndex : public BaseIndex {
                 vdpu_config.vdpu_min_idset_size);
     }
 
+    template<typename SearchFunction>
     void search_thread_dispatcher(
             idx_t num_queries,
             const float* query_vectors,
             float* distances_ptr,
             idx_t* labels_ptr,
             const VdpuIndexParameters& params,
-            std::function<std::vector<std::pair<float, size_t>>(
-                    const std::vector<float>&,
-                    const VdpuIndexParameters&)> search_function) const {
+            SearchFunction search_function) const {
         std::vector<std::thread> search_threads;
         std::mutex result_write_mutex;
 
