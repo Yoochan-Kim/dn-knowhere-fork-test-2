@@ -45,7 +45,7 @@ class VdpuIndex : public BaseIndex {
     VdpuIndex() : BaseIndex(), vdpu_config(), vdpu_(nullptr) {}
 
     template <typename... Args>
-    VdpuIndex(vdpu::VdpuConfig config, Args&&... args)
+    explicit VdpuIndex(vdpu::VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
               vdpu_config(config),
               vdpu_(nullptr) {
