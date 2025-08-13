@@ -210,7 +210,8 @@ class VdpuIndex : public BaseIndex {
                 end_idx = num_queries;
             }
 
-            search_threads.emplace_back([&, start_idx, end_idx]() {
+            search_threads.emplace_back([this, &query_vectors, &search_function, &params, &result_write_mutex, &distances_ptr, &labels_ptr, start_idx,
+  end_idx]() {
                 for (std::size_t j = start_idx; j < end_idx; ++j) {
                     std::vector<float> query_vector(
                             query_vectors + j * this->d,
