@@ -22,7 +22,7 @@ struct SearchParametersHnswVdpu : knowhere::SearchParametersHNSWWrapper {
     bool use_minimum_index_of_neighbors = false;
     size_t minimum_count = 1000;
 
-    ~SearchParametersHnswVdpu() {}
+    ~SearchParametersHnswVdpu() = default;
 };
 
 class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
