@@ -3085,7 +3085,7 @@ KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_PRQ, BaseFaissRegularIndexH
 KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW_PRQ, BaseFaissRegularIndexHNSWPRQNodeTemplate,
                                           knowhere::feature::MMAP | knowhere::feature::MV)
 
-KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(VDPU_HNSW, BaseFaissRegularVdpuIndexHNSWNodeTemplate,
-                                                knowhere::feature::MMAP | knowhere::feature::MV)
+KNOWHERE_SIMPLE_REGISTER_GLOBAL(VDPU_HNSW, BaseFaissRegularVdpuIndexHNSWNodeTemplate, fp32,
+                                knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::FLOAT32)
 
 }  // namespace knowhere
