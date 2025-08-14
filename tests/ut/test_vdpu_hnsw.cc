@@ -106,7 +106,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Train", "[VDPU_HNSW]") {
     }
 
     // Parametric test using GENERATE
-    auto distance_type = GENERATE("L2");
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
     auto dim = GENERATE(512);
     auto nb = GENERATE(256, 1000);
 
@@ -131,7 +131,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Add", "[VDPU_HNSW]") {
         SKIP("VDPU_HNSW not available in this environment");
     }
 
-    auto distance_type = GENERATE("L2");
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
     auto dim = GENERATE(512);
     auto nb = GENERATE(256, 1000);
 
@@ -160,7 +160,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
         SKIP("VDPU_HNSW not available in this environment");
     }
     
-    auto distance_type = GENERATE("L2");
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
     auto dim = GENERATE(512);
     auto nb = GENERATE(256, 1000);
     
@@ -185,7 +185,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
 }
 
 TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU_HNSW]") {
-    auto distance_type = GENERATE("L2");
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
     auto dim = GENERATE(512);
     auto nb = GENERATE(256, 1000);
     
@@ -207,7 +207,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
         SKIP("VDPU_HNSW not available in this environment");
     }
 
-    auto distance_type = GENERATE("L2");
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
     auto dim = GENERATE(512);
     auto nb = GENERATE(256, 1000);
 
