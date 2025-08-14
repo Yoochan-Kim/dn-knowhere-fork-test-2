@@ -2786,17 +2786,9 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         }
 
         // create an index
-        const bool is_cosine = IsMetricType(hnsw_cfg.metric_type.value(), metric::COSINE);
-
-        auto train_index = [&](const float* data, const int i, const int64_t rows) {
-            std::unique_ptr<faiss::IndexHNSW> hnsw_index;
-            if (is_cosine) {
-                // TODO(yc): support cosine metric
-                hnsw_index = std::make_unique<faiss::IndexHNSWFlatCosine>(dim, hnsw_cfg.M.value());
-            } else {
-                hnsw_index = std::make_unique<faiss::VdpuIndexHNSW>(dim, hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
-            }
-
+        auto train_index = [dim, &hnsw_cfg, &metric, &indexes = this->indexes](const float* data, const int i, const int64_t rows) {
+            auto hnsw_index = std::make_unique<faiss::VdpuIndexHNSW>(dim, hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
+            
             hnsw_index->hnsw.efConstruction = hnsw_cfg.efConstruction.value();
 
             // train hnswflat
@@ -2864,8 +2856,7 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         try {
             for (const auto& [field_id, scalar_info] : scalar_info_map) {
                 for (auto i = 0; i < tmp_combined_scalar_ids.size(); ++i) {
-                    for (auto j = 0; j < tmp_combined_scalar_ids[i].size(); ++j) {
-                        auto id = tmp_combined_scalar_ids[i][j];
+                    for (const auto& id : tmp_combined_scalar_ids[i]) {
                         // hnsw
                         LOG_KNOWHERE_INFO_ << "Adding " << scalar_info[id].size() << " to HNSW Index";
 
@@ -2929,43 +2920,26 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
 
         std::unique_ptr<faiss::Index> bf_index_wrapper = nullptr;
         faiss::Index* bf_index_wrapper_ptr = nullptr;
-        const bool is_cosine = IsMetricType(hnsw_cfg.metric_type.value(), metric::COSINE);
 
         if (whether_bf_search.value_or(false)) {
             // prepare brute-force search
             // original code is in src/index/hnsw/impl/indexConditinalWrapper.cc
-            faiss::IndexHNSW* const index_hnsw = dynamic_cast<faiss::IndexHNSW*>(indexes[index_id].get());
-            // TODO(yoochan.kim): Currently, the logic for handling cosine is not implemented, so it's branched conditionally.
-            if(is_cosine) {
-                bf_index_wrapper = std::make_unique<knowhere::IndexBruteForceWrapper>(index_hnsw);
-            } else {
-                bf_index_wrapper = std::make_unique<knowhere::IndexBruteForceVdpuWrapper>(index_hnsw, hnsw_cfg.getVdpuConfig());
-            }
+            // TODO: analysis BF logic
+            bf_index_wrapper = std::make_unique<knowhere::IndexBruteForceVdpuWrapper>(indexes[index_id].get(), hnsw_cfg.getVdpuConfig());
             if (bf_index_wrapper == nullptr) {
                 return expected<DataSetPtr>::Err(Status::faiss_inner_error, "failed to create brute-force index wrapper");
             }
-            bf_index_wrapper_ptr = bf_index_wrapper.get(); // yc: do we need to use smart pointer here? (faiss style - raw pointer)
+            bf_index_wrapper_ptr = bf_index_wrapper.get();
         }
 
-        // set up search parameters
-        // TODO(yoochan.kim): Currently, the logic for handling cosine is not implemented, so it's branched conditionally.
-        std::unique_ptr<knowhere::SearchParametersHNSWWrapper> hnsw_search_params;
+        
+        auto hnsw_search_params = std::make_unique<faiss::SearchParametersHnswVdpu>();
 
-        if(is_cosine) {
-            hnsw_search_params = std::make_unique<knowhere::SearchParametersHNSWWrapper>();
-        } else {
-            hnsw_search_params = std::make_unique<faiss::SearchParametersHnswVdpu>();
-            /* NOTE(yoochan.kim): 
-             * To configure VDPU-related settings, this code downcasts hnsw_search_params, modifies the values, and then upcasts again.
-             * Once VdpuIndexHNSW implementation can handle "cosine", we may not need to handle is_cosine logic separately, so this part will be changed.
-             * Related Jira ticket: https://dnotitia.atlassian.net/browse/RT-924 */
-            std::unique_ptr<faiss::SearchParametersHnswVdpu> vdpu_search_params(static_cast<faiss::SearchParametersHnswVdpu*>(hnsw_search_params.release()));
-            vdpu_search_params->use_all_candidates_for_search = hnsw_cfg.use_all_candidates_for_search.value();
-            vdpu_search_params->use_minimum_index_of_neighbors = hnsw_cfg.use_minimum_index_of_neighbors.value();
-            vdpu_search_params->minimum_count = hnsw_cfg.minimum_count.value();
-            vdpu_search_params->k = k;
-            hnsw_search_params = std::move(vdpu_search_params);
-        }
+        // set up vdpu search parameters
+        hnsw_search_params->use_all_candidates_for_search = hnsw_cfg.use_all_candidates_for_search.value();
+        hnsw_search_params->use_minimum_index_of_neighbors = hnsw_cfg.use_minimum_index_of_neighbors.value();
+        hnsw_search_params->minimum_count = hnsw_cfg.minimum_count.value();
+        hnsw_search_params->k = k;
 
         // do not collect HNSW stats
         hnsw_search_params->hnsw_stats = nullptr;
@@ -3022,7 +2996,7 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
                     float* const __restrict local_distances = distances.get() + k * idx;
 
                     // check if we need to perform a brute-force search bcz of the lack of results
-                    auto bf_search_needed = [&]() -> bool {
+                    auto bf_search_needed = [&]() {
                         size_t real_topk = 0;
                         for (auto j = 0; j < k; ++j) {
                             if (local_ids[j] < 0) {
