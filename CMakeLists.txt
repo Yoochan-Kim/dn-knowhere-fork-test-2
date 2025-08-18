@@ -88,10 +88,6 @@ include(cmake/utils/compile_flags.cmake)
 include(cmake/libs/libfaiss.cmake)
 include(cmake/libs/libhnsw.cmake)
 
-if(WITH_VDPU)
-  include(cmake/libs/libvdpu.cmake)
-endif()
-
 include_directories(thirdparty/faiss)
 
 find_package(Boost REQUIRED)
@@ -186,9 +182,13 @@ include_directories(include)
 
 list(APPEND KNOWHERE_LINKER_LIBS Boost::boost)
 list(APPEND KNOWHERE_LINKER_LIBS faiss)
+
 if(WITH_VDPU)
+  include(cmake/libs/libvdpu.cmake)
+  add_definitions(-DKNOWHERE_WITH_VDPU)
   list(APPEND KNOWHERE_LINKER_LIBS vdpu_faiss)
 endif()
+
 list(APPEND KNOWHERE_LINKER_LIBS glog::glog)
 list(APPEND KNOWHERE_LINKER_LIBS nlohmann_json::nlohmann_json)
 list(APPEND KNOWHERE_LINKER_LIBS prometheus-cpp::core prometheus-cpp::push)

@@ -234,3 +234,22 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
         REQUIRE(deserialize_status == knowhere::Status::success);
     }
 }
+
+TEST_CASE("VDPU configuration availability test", "[VDPU_HNSW]") {
+    SECTION("Either VDPU_MOCKUP or WITH_VDPU should be defined") {
+        #if defined(VDPU_MOCKUP) || defined(KNOWHERE_WITH_VDPU)
+            REQUIRE(true);
+        #else
+            FAIL("Neither VDPU_MOCKUP nor VDPU is defined - VDPU functionality unavailable");
+        #endif
+    }
+    SECTION("VDPU_MOCKUP should be defined with WITH_VDPU") {
+        #if defined(VDPU_MOCKUP)
+            #if defined(KNOWHERE_WITH_VDPU)
+                REQUIRE(true);
+            #else
+                FAIL("VDPU_MOCKUP defined without WITH_VDPU - inconsistent configuration");
+            #endif
+        #endif
+    }
+}
