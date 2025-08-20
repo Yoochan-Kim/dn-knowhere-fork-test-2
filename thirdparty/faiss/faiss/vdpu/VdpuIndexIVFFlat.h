@@ -52,6 +52,12 @@ class VdpuIndexIVFFlat : public vdpu::VdpuIndex<IndexIVFFlat> {
             const IVFSearchParameters* params = nullptr,
             IndexIVFStats* ivf_stats = nullptr) const override;
 
+    std::vector<std::pair<std::size_t, float>> search_in_cluster(
+            const float* query,
+            size_t query_dim,
+            const idx_t* centroid_index,
+            std::size_t centroid_index_size) const;
+
     DistanceComputer* get_distance_computer() const override;
 
     InvertedListScanner* get_InvertedListScanner(

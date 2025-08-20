@@ -23,29 +23,29 @@ namespace faiss {
 
 VdpuIndexIVFFlat::VdpuIndexIVFFlat(
         Index* quantizer,
-        size_t d,
-        size_t nlist,
+        std::size_t d,
+        std::size_t nlist,
         MetricType metric,
         vdpu::VdpuConfig config)
         : vdpu::VdpuIndex<IndexIVFFlat>(config, quantizer, d, nlist, metric) {
     // VDPU initialization is handled by the base class
 }
 
-void VdpuIndexIVFFlat::add(idx_t n, const float* x) {
-    // TODO: Need to implement this
-    IndexIVFFlat::add(n, x);
+void VdpuIndexIVFFlat::add(idx_t vector_count, const float* vectors) {
+    add_vectors_to_vdpu_mem(vector_count, vectors, ntotal);
+    IndexIVFFlat::add(vector_count, vectors); // add base ntotal to xids
 }
 
 void VdpuIndexIVFFlat::search(
-        idx_t n,
-        const float* x,
+        idx_t query_count,
+        const float* query_vectors,
         idx_t k,
         float* distances,
         idx_t* labels,
         const SearchParameters* params) const {
     if (!is_vdpu_available()) {
         // Fallback to parent implementation
-        IndexIVFFlat::search(n, x, k, distances, labels, params);
+        IndexIVFFlat::search(query_count, query_vectors, k, distances, labels, params);
         return;
     }
 
@@ -55,38 +55,30 @@ void VdpuIndexIVFFlat::search(
         FAISS_THROW_IF_NOT_MSG(
                 ivf_params, "IndexIVF params have incorrect type");
     }
-    const size_t nprobe =
+    const std::size_t nprobe =
             std::min(nlist, ivf_params ? ivf_params->nprobe : this->nprobe);
     FAISS_THROW_IF_NOT(nprobe > 0);
 
-    std::unique_ptr<idx_t[]> idx(new idx_t[n * nprobe]);
-    std::unique_ptr<float[]> coarse_dis(new float[n * nprobe]);
+    std::unique_ptr<idx_t[]> centroid_index(new idx_t[query_count * nprobe]);
+    std::unique_ptr<float[]> centroid_distances(new float[query_count * nprobe]);
 
-    // Step 1: Coarse quantization - find nprobe nearest clusters
-    // TODO: This could be accelerated with VDPU if quantizer is VdpuIndexFlat
+    // Step 1: find nearest clusters (use VDPU index for VDPU acceleration)
     quantizer->search(
-            n,
-            x,
+            query_count,
+            query_vectors,
             nprobe,
-            coarse_dis.get(),
-            idx.get(),
+            centroid_distances.get(),
+            centroid_index.get(),
             ivf_params ? ivf_params->quantizer_params : nullptr);
 
-    // Step 2: VDPU optimization is handled automatically by
-    // VdpuDistanceComputer (automatic VDPU memory management and CPU fallback
-    // when needed)
-
-    // Prefetch for traditional CPU execution
-    invlists->prefetch_lists(idx.get(), n * nprobe);
-
-    // Step 3: Fine search within selected clusters
+    // Step 2: Fine search within selected clusters
     // VDPU acceleration happens here via VdpuInvertedListScanner::scan_codes
     search_preassigned(
-            n,
-            x,
+            query_count,
+            query_vectors,
             k,
-            idx.get(),
-            coarse_dis.get(),
+            centroid_index.get(),
+            centroid_distances.get(),
             distances,
             labels,
             false,
@@ -94,45 +86,102 @@ void VdpuIndexIVFFlat::search(
 }
 
 void VdpuIndexIVFFlat::search_preassigned(
-        idx_t n,
-        const float* x,
+        idx_t query_count,
+        const float* query_vectors,
         idx_t k,
-        const idx_t* keys,
-        const float* coarse_dis,
+        const idx_t* centroid_index,
+        const float* centroid_distances,
         float* distances,
         idx_t* labels,
         bool store_pairs,
         const IVFSearchParameters* params,
         IndexIVFStats* ivf_stats) const {
-    // Delegate to base IndexIVF implementation
-    // The VDPU acceleration occurs automatically through:
-    // 1. get_InvertedListScanner() returns VdpuInvertedListScanner
-    // 2. VdpuInvertedListScanner::scan_codes() uses VDPU for distance
-    // computation
-    // 3. VdpuDistanceComputer handles VDPU/CPU fallback internally
+    
+    const std::size_t nprobe = std::min(nlist, params->nprobe);
 
-    // TODO: Could add VDPU-specific optimizations here such as:
-    // - Batch processing multiple queries
-    // - Custom list scanning order based on VDPU memory layout
-    // - Direct VDPU memory access for codes instead of copying
+    std::size_t query_size_per_thread = query_count / kMaxThread;
+    std::vector<std::thread> search_threads;
+    search_threads.reserve(kMaxThread);
+    
+    for (std::size_t i = 0; i < kMaxThread; ++i) {
+        std::size_t start_idx = i * query_size_per_thread;
+        std::size_t end_idx = start_idx + query_size_per_thread;
+        if (i == kMaxThread - 1) {
+            end_idx = query_count;
+        }
 
-    IndexIVFFlat::search_preassigned(
-            n,
-            x,
-            k,
-            keys,
-            coarse_dis,
-            distances,
-            labels,
-            store_pairs,
-            params,
-            ivf_stats);
+        search_threads.emplace_back([&, start_idx, end_idx, distances, labels]() {
+            for (std::size_t query_idx = start_idx; query_idx < end_idx; ++query_idx) {
+                const float* query_ptr = query_vectors + query_idx * d;
+                auto results = search_in_cluster(query_ptr, d, centroid_index + query_idx * nprobe, nprobe);
+                
+                // Write results directly to output arrays
+                std::size_t result_count = std::min(results.size(), static_cast<std::size_t>(k));
+                std::size_t output_offset = query_idx * k;
+                
+                // Fill with actual results
+                for (std::size_t result_idx = 0; result_idx < result_count; ++result_idx) {
+                    distances[output_offset + result_idx] = results[result_idx].second;
+                    labels[output_offset + result_idx] = results[result_idx].first;
+                }
+            }
+        });
+    }
+
+    // Wait for all threads to complete
+    for (auto& thread : search_threads) {
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+}
+
+std::vector<std::pair<std::size_t, float>> VdpuIndexIVFFlat::search_in_cluster(
+        const float* query,
+        std::size_t query_dim,
+        const idx_t* centroid_index_ptr,
+        std::size_t centroid_index_size) const {
+
+    // Pre-calculate total size needed for memory allocation
+    std::size_t total_size = 0;
+    for (std::size_t i = 0; i < centroid_index_size; ++i) {
+        const std::size_t centroid = centroid_index_ptr[i];
+        const std::size_t segment_count = invlists->get_segment_num(centroid);
+        for (std::size_t segment_index = 0; segment_index < segment_count; ++segment_index) {
+            total_size += invlists->get_segment_size(centroid, segment_index);
+        }
+    }
+
+    // Reserve and resize memory once
+    std::vector<std::size_t> search_index;
+    search_index.resize(total_size);  // Resize instead of reserve for direct copying
+    std::size_t offset = 0;
+
+    // Collect all indices using direct copy
+    for (std::size_t i = 0; i < centroid_index_size; ++i) { // for each centroid
+        const std::size_t centroid = centroid_index_ptr[i];
+        const std::size_t segment_count = invlists->get_segment_num(centroid);
+        for (std::size_t segment_index = 0; segment_index < segment_count; ++segment_index) { // for each segment in the centroid
+            const std::size_t segment_size = invlists->get_segment_size(centroid, segment_index);
+            const std::size_t segment_offset = invlists->get_segment_offset(centroid, segment_index);
+
+            InvertedLists::ScopedIds sids(invlists, centroid, segment_offset);
+            const idx_t* ids = sids.get();
+            if (ids != nullptr) {
+                std::copy_n(ids, segment_size, search_index.begin() + offset);
+                offset += segment_size;
+            }
+        }
+    }
+    std::vector<float> query_vector(query, query + query_dim);
+    return vdpu_distance_computer->calculate_distance(query_vector, search_index);
 }
 
 void VdpuIndexIVFFlat::reset() {
     IndexIVFFlat::reset();
     // Reset VDPU state if needed
 }
+
 
 DistanceComputer* VdpuIndexIVFFlat::get_distance_computer() const {
     // Note(roydh): Return a new VdpuDistanceComputer instance for external use
@@ -188,22 +237,22 @@ float VdpuInvertedListScanner::distance_to_code(const uint8_t* code) const {
     FAISS_THROW_MSG("VdpuDistanceComputer not available");
 }
 
-size_t VdpuInvertedListScanner::scan_codes(
-        size_t n,
+std::size_t VdpuInvertedListScanner::scan_codes(
+        std::size_t n,
         const uint8_t* codes,
         const float* code_norms,
         const idx_t* ids,
         float* distances,
         idx_t* labels,
-        size_t k,
-        size_t& scan_cnt) const {
+        std::size_t k,
+        std::size_t& scan_cnt) const {
     const float* vectors = reinterpret_cast<const float*>(codes);
-    size_t nup = 0;
+    std::size_t nup = 0;
 
     // Distance calculation using VdpuDistanceComputer
     // (internal VDPU acceleration attempt with automatic CPU fallback when
     // needed)
-    for (size_t i = 0; i < n; i++) {
+    for (std::size_t i = 0; i < n; i++) {
         if (sel && !sel->is_member(ids[i])) {
             continue;
         }
