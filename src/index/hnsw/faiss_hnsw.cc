@@ -37,7 +37,7 @@
 #include "index/hnsw/impl/DummyVisitor.h"
 #include "index/hnsw/impl/FederVisitor.h"
 #include "index/hnsw/impl/IndexBruteForceWrapper.h"
-#include "index/hnsw/impl/IndexBruteForceVdpuWrapper.h"
+#include "index/hnsw/impl/VdpuIndexBruteForceWrapper.h"
 #include "index/hnsw/impl/IndexConditionalWrapper.h"
 #include "index/hnsw/impl/IndexHNSWWrapper.h"
 #include "index/hnsw/impl/IndexWrapperCosine.h"
@@ -2900,6 +2900,7 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         if (index_id < 0) {
             return expected<DataSetPtr>::Err(Status::invalid_args, "partition key value not correctly set");
         }
+        auto* index = indexes[index_id].get();
 
         // NOTE(yoochan.kim): feder::hnsw is a tracing system for debugging, visualization, and analysis in search method.
         feder::hnsw::FederResultUniq feder_result;
@@ -2912,24 +2913,21 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
 
         // check for brute-force search
         // NOTE(yoochan.kim): Do we need to implement a custom "WhetherPerformBruteForceSearch" function for VDPU?
-        auto whether_bf_search = WhetherPerformBruteForceSearch(indexes[index_id].get(), hnsw_cfg, bitset);
+        auto whether_bf_search = WhetherPerformBruteForceSearch(index, hnsw_cfg, bitset);
 
         if (!whether_bf_search.has_value()) {
             return expected<DataSetPtr>::Err(Status::invalid_args, "k parameter is missing");
         }
 
-        std::unique_ptr<faiss::Index> bf_index_wrapper = nullptr;
-        faiss::Index* bf_index_wrapper_ptr = nullptr;
+        std::unique_ptr<knowhere::VdpuIndexBruteForceWrapper<faiss::IndexHNSW>> bf_index_wrapper = nullptr;
 
         if (whether_bf_search.value_or(false)) {
             // prepare brute-force search
-            // original code is in src/index/hnsw/impl/indexConditinalWrapper.cc
-            // TODO: analysis BF logic
-            bf_index_wrapper = std::make_unique<knowhere::IndexBruteForceVdpuWrapper>(indexes[index_id].get(), hnsw_cfg.getVdpuConfig());
+            auto* vdpu_index = static_cast<faiss::VdpuIndexHNSW*>(index);
+            bf_index_wrapper = std::make_unique<knowhere::VdpuIndexBruteForceWrapper<faiss::IndexHNSW>>(vdpu_index);
             if (bf_index_wrapper == nullptr) {
                 return expected<DataSetPtr>::Err(Status::faiss_inner_error, "failed to create brute-force index wrapper");
             }
-            bf_index_wrapper_ptr = bf_index_wrapper.get();
         }
 
         
@@ -2969,65 +2967,42 @@ class BaseFaissRegularVdpuIndexHNSWNode : public BaseFaissRegularIndexHNSWNode {
         // run
         auto ids = std::make_unique<faiss::idx_t[]>(rows * k);
         auto distances = std::make_unique<float[]>(rows * k);
+        
+        std::memset(ids.get(), -1, rows * k * sizeof(faiss::idx_t));
 
         try {
-            std::vector<folly::Future<folly::Unit>> futs;
-            futs.reserve(rows);
-
-            for (int64_t i = 0; i < rows; ++i) {
-                futs.emplace_back(search_pool->push([&, idx=i, index=indexes[index_id], 
-                                                     bf_index_wrapper_ptr = bf_index_wrapper_ptr]() {
-                    // 1 thread per element
-                    ThreadPool::ScopedSearchOmpSetter setter(1);
-
-                    // set up a query
-                    const float* cur_query = nullptr;
-
-                    std::vector<float> cur_query_tmp(dim);
-                    if (data_format == DataFormatEnum::fp32) {
-                        cur_query = (const float*)data + idx * dim;
-                    } else {
-                        convert_rows_to_fp32(data, cur_query_tmp.data(), data_format, idx, 1, dim);
-                        cur_query = cur_query_tmp.data();
-                    }
-
-                    // set up local results
-                    faiss::idx_t* const __restrict local_ids = ids.get() + k * idx;
-                    float* const __restrict local_distances = distances.get() + k * idx;
-
-                    // check if we need to perform a brute-force search bcz of the lack of results
-                    auto bf_search_needed = [&]() {
-                        size_t real_topk = 0;
-                        for (auto j = 0; j < k; ++j) {
-                            if (local_ids[j] < 0) {
-                                continue;
-                            }
-                            real_topk++;
-                        }
-                        if (real_topk < k && real_topk < bitset.size() - bitset.count() &&
-                            bf_index_wrapper_ptr != nullptr) {
-                            return true;
-                        }
-                        return false;
-                    };
-
-                    // perform the search
-                    index->search(1, cur_query, k, local_distances, local_ids, hnsw_search_params.get());
-                    if (bf_search_needed()) {
-                        bf_index_wrapper_ptr->search(1, cur_query, k, local_distances, local_ids,
-                                                     hnsw_search_params.get());
-                    }
-
-                    if (!labels.empty()) {
-                        for (auto j = 0; j < k; ++j) {
-                            local_ids[j] = local_ids[j] < 0 ? local_ids[j] : labels[index_id]->operator[](local_ids[j]);
-                        }
-                    }
-                }));
+            std::unique_ptr<float[]> query_data;
+            const float* queries_ptr = nullptr;
+            
+            if (data_format == DataFormatEnum::fp32) {
+                queries_ptr = (const float*)data;
+            } else {
+                query_data = std::make_unique<float[]>(rows * dim);
+                convert_rows_to_fp32(data, query_data.get(), data_format, static_cast<size_t>(0), rows, dim);
+                queries_ptr = query_data.get();
             }
 
-            // wait for the completion
-            WaitAllSuccess(futs);
+            index->search(rows, queries_ptr, k, distances.get(), ids.get(), hnsw_search_params.get());
+
+            if (bf_index_wrapper) {
+                bf_index_wrapper->search(rows, queries_ptr, k, distances.get(), ids.get(),
+                                       hnsw_search_params.get(), bitset);
+            }
+
+            if (!labels.empty()) {
+                const auto& label_mapping = *labels[index_id];
+
+                for (int64_t query_idx = 0; query_idx < rows; ++query_idx) {
+                    for (int64_t result_idx = 0; result_idx < k; ++result_idx) {
+                        faiss::idx_t& current_id = ids[query_idx * k + result_idx];
+                        // NOTE(yoochan.kim): Sorted results - first -1 means all remaining are -1, break to next query
+                        if (current_id < 0) { // NOTE(yoochan.kim): Rarely hit - could use unlikely() for optimization
+                            break;
+                        }
+                        current_id = label_mapping[current_id];
+                    }
+                }
+            }
         } catch (const std::exception& e) {
             LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
             return expected<DataSetPtr>::Err(Status::faiss_inner_error, e.what());
