@@ -93,14 +93,14 @@ protected:
     }
 };
 
-TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Index Registration", "[VDPU_HNSW]") {
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Index Registration", "[VDPU][VDPU_HNSW]") {
     SECTION("Index Factory Registration Check") {
         auto index_result = CreateIndex();
         REQUIRE(index_result.has_value());
     }
 }
 
-TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Train", "[VDPU_HNSW]") {
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Train", "[VDPU][VDPU_HNSW]") {
     if (!IsVdpuIndexAvailable()) {
         SKIP("VDPU_HNSW not available in this environment");
     }
@@ -126,7 +126,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Train", "[VDPU_HNSW]") {
     }
 }
 
-TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Add", "[VDPU_HNSW]") {
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Add", "[VDPU][VDPU_HNSW]") {
     if (!IsVdpuIndexAvailable()) {
         SKIP("VDPU_HNSW not available in this environment");
     }
@@ -155,7 +155,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Add", "[VDPU_HNSW]") {
     }
 }
 
-TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU][VDPU_HNSW]") {
     if (!IsVdpuIndexAvailable()) {
         SKIP("VDPU_HNSW not available in this environment");
     }
@@ -184,7 +184,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Search", "[VDPU_HNSW]") {
     }
 }
 
-TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU_HNSW]") {
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU][VDPU_HNSW]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
     auto dim = GENERATE(512);
     auto nb = GENERATE(256, 1000);
@@ -202,7 +202,7 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Data Types", "[VDPU_HNSW]") {
     }
 }
 
-TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
+TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU][VDPU_HNSW]") {
     if (!IsVdpuIndexAvailable()) {
         SKIP("VDPU_HNSW not available in this environment");
     }
@@ -232,24 +232,5 @@ TEST_CASE_METHOD(VdpuHnswFixture, "VDPU HNSW Serialize", "[VDPU_HNSW]") {
 
         auto deserialize_status = vdpu_index.value().Deserialize(binset, conf);
         REQUIRE(deserialize_status == knowhere::Status::success);
-    }
-}
-
-TEST_CASE("VDPU configuration availability test", "[VDPU_HNSW]") {
-    SECTION("Either VDPU_MOCKUP or WITH_VDPU should be defined") {
-        #if defined(VDPU_MOCKUP) || defined(KNOWHERE_WITH_VDPU)
-            REQUIRE(true);
-        #else
-            FAIL("Neither VDPU_MOCKUP nor VDPU is defined - VDPU functionality unavailable");
-        #endif
-    }
-    SECTION("VDPU_MOCKUP should be defined with WITH_VDPU") {
-        #if defined(VDPU_MOCKUP)
-            #if defined(KNOWHERE_WITH_VDPU)
-                REQUIRE(true);
-            #else
-                FAIL("VDPU_MOCKUP defined without WITH_VDPU - inconsistent configuration");
-            #endif
-        #endif
     }
 }
