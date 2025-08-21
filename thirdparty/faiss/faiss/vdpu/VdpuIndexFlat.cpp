@@ -33,6 +33,7 @@ void VdpuIndexFlat::search(
 
         vdpu::VdpuIndexParameters vdpu_params;
         vdpu_params.k = k;
+        vdpu_params.sel = params ? params->sel : nullptr;
     
     search_thread_dispatcher(
             num_queries,
@@ -57,8 +58,7 @@ std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
 
     std::priority_queue<
             std::pair<float, size_t>,
-            std::vector<std::pair<float, size_t>>,
-            std::greater<std::pair<float, size_t>>>
+            std::vector<std::pair<float, size_t>>>
             result_queue;
 
     for (auto start_idx = 0; start_idx < ntotal; start_idx += kChunkSize) {
@@ -70,21 +70,34 @@ std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
                 vdpu_distance_computer->calculate_distance(
                         query_vector, indices);
 
-        for (auto i = 0; i < std::min(params.k, results.size()); ++i) {
-            result_queue.push(
-                    std::make_pair(results[i].second, results[i].first));
-        }
-        while (result_queue.size() > params.k) {
-            result_queue.pop();
+        for (const auto& [index, distance] : results) {
+            if (params.sel && !params.sel->is_member(index)) {
+                continue;
+            }
+
+            result_queue.push(std::make_pair(distance, index));
+
+            if (result_queue.size() > params.k) {
+                result_queue.pop();
+            }
+
+            // Note(yoochan.kim): Early termination since calculate_distance returns sorted results
+            if (result_queue.size() == params.k &&
+                distance >= result_queue.top().first) {
+                break;
+            }
         }
     }
 
     std::vector<std::pair<float, size_t>> result;
+    result.reserve(result_queue.size());
     while (!result_queue.empty()) {
-        auto result_pair = result_queue.top();
-        result.push_back(std::make_pair(result_pair.first, result_pair.second));
+        result.push_back(result_queue.top());
         result_queue.pop();
     }
+    // Note(yoochan.kim): Reverse to get results in ascending order of distance
+    std::reverse(result.begin(), result.end());
+
     return result;
 }
 
