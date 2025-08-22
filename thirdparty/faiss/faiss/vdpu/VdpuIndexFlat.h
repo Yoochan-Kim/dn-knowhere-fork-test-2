@@ -8,6 +8,8 @@
 namespace faiss {
 class VdpuIndexFlat : public vdpu::VdpuIndex<Index> {
    public:
+    VdpuIndexFlat() : vdpu::VdpuIndex<Index>(){};
+
     explicit VdpuIndexFlat(
             idx_t dimension,
             MetricType metric = METRIC_L2,

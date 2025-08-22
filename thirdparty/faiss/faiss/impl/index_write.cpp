@@ -62,6 +62,7 @@
 #include <faiss/IndexBinaryIVF.h>
 
 #include <faiss/vdpu/VdpuIndexHNSW.h>
+#include <faiss/vdpu/VdpuIndexFlat.h>
 
 /*************************************************************
  * The I/O format is the content of the class. For objects that are
@@ -590,6 +591,15 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         if (idx->is_cosine) {
             WRITEVECTOR(idxf->code_norms);
         }
+    } else if (const VdpuIndexFlat* idxf = dynamic_cast<const VdpuIndexFlat*>(idx)) {
+        uint32_t h = fourcc("IxFv");
+        WRITE1(h);
+        write_index_header(idx, f);
+        WRITE1(idxf->vdpu_config.log_idset);
+        WRITE1(idxf->vdpu_config.vdpu_sw_reset);
+        WRITE1(idxf->vdpu_config.vdpu_min_idset_size);
+        WRITEVECTOR(idxf->vdpu_config.vdpu_card_index);
+        WRITEVECTOR(idxf->vectors);
     } else if (const IndexLSH* idxl = dynamic_cast<const IndexLSH*>(idx)) {
         uint32_t h = fourcc("IxHe");
         WRITE1(h);

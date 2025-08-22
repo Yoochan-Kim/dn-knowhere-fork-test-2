@@ -90,8 +90,9 @@ static std::set<std::pair<std::string, VecType>> legal_knowhere_index = {
     {IndexEnum::INDEX_HNSW_PRQ, VecType::VECTOR_BFLOAT16},
     {IndexEnum::INDEX_HNSW_PRQ, VecType::VECTOR_INT8},
 
-    // vdpu hnsw
+    // vdpu
     {IndexEnum::INDEX_VDPU_HNSW, VecType::VECTOR_FLOAT},
+    {IndexEnum::INDEX_VDPU_FLAT, VecType::VECTOR_FLOAT},
     // TODO(yc): someone can add other types later, for now, we only support VECTOR_FLOAT (fp32)
 
     // diskann

@@ -63,6 +63,7 @@
 #include <faiss/IndexBinaryIVF.h>
 
 #include <faiss/vdpu/VdpuIndexHNSW.h>
+#include <faiss/vdpu/VdpuIndexFlat.h>
 
 // mmap-ing and viewing facilities
 #include <faiss/impl/maybe_owned_vector.h>
@@ -893,6 +894,19 @@ Index* read_index(IOReader* f, int io_flags) {
         FAISS_THROW_IF_NOT(
                 idxf->codes.size() == idxf->ntotal * idxf->code_size);
         // leak!
+        idx = idxf;
+    } else if (h == fourcc("IxFv")) {
+        VdpuIndexFlat* idxf = new VdpuIndexFlat();
+        read_index_header(idxf, f);
+        READ1(idxf->vdpu_config.log_idset);
+        READ1(idxf->vdpu_config.vdpu_sw_reset);
+        READ1(idxf->vdpu_config.vdpu_min_idset_size);
+        READVECTOR(idxf->vdpu_config.vdpu_card_index);
+        READVECTOR(idxf->vectors);
+        idxf->init_vdpu();
+        if (idxf->is_vdpu_available()) {
+            idxf->add_vectors_to_vdpu_mem(idxf->ntotal, idxf->vectors.data(), 0);
+        }
         idx = idxf;
     } else if (h == fourcc("IxHE") || h == fourcc("IxHe")) {
         IndexLSH* idxl = new IndexLSH();
