@@ -47,9 +47,8 @@ class FlatVdpuIndexNode : public IndexNode {
         }
         
         const auto& f_cfg = dynamic_cast<const FlatVdpuConfig&>(*cfg);
-        bool is_cosine = IsMetricType(f_cfg.metric_type.value(), knowhere::metric::COSINE);
-        
-        if (is_cosine) {
+
+        if (bool is_cosine = IsMetricType(f_cfg.metric_type.value(), knowhere::metric::COSINE); is_cosine) {
             auto normalized_data = CopyAndNormalizeVecs((const DataType*)dataset->GetTensor(), 
                                                        dataset->GetRows(), dataset->GetDim());
             index_->add(dataset->GetRows(), normalized_data.get());
@@ -78,10 +77,8 @@ class FlatVdpuIndexNode : public IndexNode {
 
         faiss::SearchParameters search_params;
         search_params.sel = id_selector;
-
-        bool is_cosine = IsMetricType(f_cfg.metric_type.value(), knowhere::metric::COSINE);
         
-        if (is_cosine) {
+        if (bool is_cosine = IsMetricType(f_cfg.metric_type.value(), knowhere::metric::COSINE); is_cosine) {
             auto normalized_query = CopyAndNormalizeVecs((const DataType*)dataset->GetTensor(), 
                                                         dataset->GetRows(), dataset->GetDim());
             index_->search(query_count, normalized_query.get(), k, distances.get(), ids.get(), &search_params);
@@ -151,9 +148,7 @@ class FlatVdpuIndexNode : public IndexNode {
 
     Status
     Deserialize(const BinarySet& binset, std::shared_ptr<Config>) override {
-        std::vector<std::string> names = {"IVF",        // compatible with knowhere-1.x
-                                          "BinaryIVF",  // compatible with knowhere-1.x
-                                          Type()};
+        std::vector<std::string> names = {Type()};
         auto binary = binset.GetByNames(names);
         if (binary == nullptr) {
             LOG_KNOWHERE_ERROR_ << "Invalid binary set.";
@@ -161,8 +156,19 @@ class FlatVdpuIndexNode : public IndexNode {
         }
 
         MemoryIOReader reader(binary->data.get(), binary->size);
-        faiss::Index* index = faiss::read_index(&reader);
+        faiss::Index* index = nullptr;
+        try {
+            index = faiss::read_index(&reader);
+        } catch (const faiss::FaissException& e) {
+            LOG_KNOWHERE_WARNING_ << "FAISS deserialization error: " << e.what();
+            return Status::faiss_inner_error;
+        }
+
         index_.reset(dynamic_cast<faiss::VdpuIndexFlat*>(index));
+        if (!index_) {
+            LOG_KNOWHERE_ERROR_ << "Failed to cast index to VdpuIndexFlat.";
+            return Status::faiss_inner_error;
+        }
         return Status::success;
     }
 
@@ -175,8 +181,18 @@ class FlatVdpuIndexNode : public IndexNode {
             io_flags |= faiss::IO_FLAG_MMAP_IFC;
         }
 
-        faiss::Index* index = faiss::read_index(filename.data(), io_flags);
+        faiss::Index* index = nullptr;
+        try {
+            index = faiss::read_index(filename.c_str(), io_flags);
+        } catch (const faiss::FaissException& e) {
+            LOG_KNOWHERE_WARNING_ << "FAISS deserialization error: " << e.what();
+            return Status::faiss_inner_error;
+        }
         index_.reset(static_cast<faiss::VdpuIndexFlat*>(index));
+        if (!index_) {
+            LOG_KNOWHERE_ERROR_ << "Failed to cast index to VdpuIndexFlat.";
+            return Status::faiss_inner_error;
+        }
         return Status::success;
     }
 
