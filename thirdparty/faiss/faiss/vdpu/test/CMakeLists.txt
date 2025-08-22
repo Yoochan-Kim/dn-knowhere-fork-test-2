@@ -1,13 +1,17 @@
 find_package(GTest REQUIRED)
 find_package(glog REQUIRED)
 
-set(VDPU_UNIT_TESTS
+if(STRESS_TEST)
+  set(VDPU_UNIT_TESTS ${VDPU_UNIT_TESTS} test_vdpu_index_stress)
+else()
+  set(VDPU_UNIT_TESTS ${VDPU_UNIT_TESTS}
     test_vdpu_dis_com
     test_vdpu_index
     test_vdpu_index_hnsw
     test_vdpu_index_flat
     test_vdpu_index_ivfflat
-)
+    )
+endif()
 
 if(COV)
     add_compile_options(--coverage -g -O0)

@@ -262,14 +262,16 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
                 query_vector, vdpu_calculate_index);
 
         // top_candidates's farthest distance is threshold
-        for (auto& result : distance_results) {
-            if (result.second <= top_candidates.top().first) {
-                top_candidates.emplace(result.second, result.first);
-                candidates.push(result.first);
-            }
-            // top_candidates's size can not exceed ef_search
-            if (top_candidates.size() >= ef_search) {
+        for (const auto& [node_id, distance] : distance_results) {
+            if (top_candidates.size() < ef_search) {
+                // If we haven't reached ef_search yet, add all results
+                top_candidates.emplace(distance, node_id);
+                candidates.push(node_id);
+            } else if (distance < top_candidates.top().first) {
+                // Replace the farthest candidate with closer one
                 top_candidates.pop();
+                top_candidates.emplace(distance, node_id);
+                candidates.push(node_id);
             }
         }
     }
@@ -286,6 +288,7 @@ std::vector<size_t> VdpuIndexHNSW::get_neighbors_index(
         if (hnsw.neighbors[i] < 0) {
             break;
         }
+        neighbors_index.push_back(hnsw.neighbors[i]);
     }
     return neighbors_index;
 }
