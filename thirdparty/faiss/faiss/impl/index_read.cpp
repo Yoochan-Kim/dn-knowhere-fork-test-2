@@ -64,6 +64,7 @@
 
 #include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <faiss/vdpu/VdpuIndexFlat.h>
+#include <faiss/vdpu/VdpuIndexIVFFlat.h>
 
 // mmap-ing and viewing facilities
 #include <faiss/impl/maybe_owned_vector.h>
@@ -1179,6 +1180,25 @@ Index* read_index(IOReader* f, int io_flags) {
         }
         read_InvertedLists(ivf_cc, f, io_flags);
         idx = ivf_cc;
+    } else if (h == fourcc("IwFv")) {
+        VdpuIndexIVFFlat* ivfl_vdpu = new VdpuIndexIVFFlat();
+        read_ivf_header(ivfl_vdpu, f);
+        ivfl_vdpu->code_size = ivfl_vdpu->d * sizeof(float);
+        if (ivfl_vdpu->is_cosine) {
+            io_flags |= IO_FLAG_WITH_NORM;
+        }
+        read_InvertedLists(ivfl_vdpu, f, io_flags);
+        
+        READ1(ivfl_vdpu->vdpu_config.log_idset);
+        READ1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
+        READ1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
+        READVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
+        
+        ivfl_vdpu->init_vdpu();
+        if (ivfl_vdpu->is_vdpu_available()) {
+            ivfl_vdpu->add_invlists_vectors_to_vdpu_mem();
+        }
+        idx = ivfl_vdpu;
     } else if (h == fourcc("IwFl")) {
         IndexIVFFlat* ivfl = new IndexIVFFlat();
         read_ivf_header(ivfl, f);

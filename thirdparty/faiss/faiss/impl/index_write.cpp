@@ -63,6 +63,7 @@
 
 #include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <faiss/vdpu/VdpuIndexFlat.h>
+#include <faiss/vdpu/VdpuIndexIVFFlat.h>
 
 /*************************************************************
  * The I/O format is the content of the class. For objects that are
@@ -866,6 +867,15 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         WRITE1(h);
         write_ivf_header(ivfl, f);
         write_InvertedLists(ivfl->invlists, f);
+    } else if (const VdpuIndexIVFFlat* ivfl_vdpu = dynamic_cast<const VdpuIndexIVFFlat*>(idx)) {
+        uint32_t h = fourcc("IwFv");
+        WRITE1(h);
+        write_ivf_header(ivfl_vdpu, f);
+        write_InvertedLists(ivfl_vdpu->invlists, f);
+        WRITE1(ivfl_vdpu->vdpu_config.log_idset);
+        WRITE1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
+        WRITE1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
+        WRITEVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
     } else if (
             const IndexIVFFlat* ivfl_2 =
                     dynamic_cast<const IndexIVFFlat*>(idx)) {

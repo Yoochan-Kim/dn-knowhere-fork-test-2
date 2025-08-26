@@ -57,6 +57,7 @@ constexpr const char* INDEX_HNSW_PRQ = "HNSW_PRQ";
 
 constexpr const char* INDEX_VDPU_HNSW = "VDPU_HNSW";
 constexpr const char* INDEX_VDPU_FLAT = "VDPU_FLAT";
+constexpr const char* INDEX_VDPU_IVF_FLAT = "VDPU_IVF_FLAT";
 
 constexpr const char* INDEX_DISKANN = "DISKANN";
 

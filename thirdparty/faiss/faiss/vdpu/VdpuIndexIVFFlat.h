@@ -66,6 +66,8 @@ class VdpuIndexIVFFlat : public vdpu::VdpuIndex<IndexIVFFlat> {
             const IVFSearchParameters* params = nullptr) const override;
 
     void reset() override;
+
+    void add_invlists_vectors_to_vdpu_mem();
 };
 
 struct VdpuInvertedListScanner : InvertedListScanner {
