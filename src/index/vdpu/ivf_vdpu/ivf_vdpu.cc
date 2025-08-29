@@ -106,14 +106,7 @@ class IvfVdpuIndexNode : public IndexNode {
         }
 
         const auto& ivf_cfg = dynamic_cast<const IvfVdpuConfig&>(*cfg);
-        
-        auto data = dataset->GetTensor();
         auto query_count = dataset->GetRows();
-        if (bool is_cosine = IsMetricType(ivf_cfg.metric_type.value(), knowhere::metric::COSINE); is_cosine) {
-            std::unique_ptr<float[]> normalized_data = nullptr;
-            normalized_data = CopyAndNormalizeVecs((const float*)data, query_count, dataset->GetDim());
-            data = normalized_data.get();
-        }
 
         faiss::IVFSearchParameters ivf_search_params;
         ivf_search_params.nprobe = ivf_cfg.nprobe.value();
@@ -128,7 +121,7 @@ class IvfVdpuIndexNode : public IndexNode {
         auto distances = std::make_unique<float[]>(k * query_count);
 
         try {
-            index_->search(query_count, (const float*)data, k, 
+            index_->search(query_count, (const float*)dataset->GetTensor(), k, 
                           distances.get(), ids.get(), &ivf_search_params);
         } catch (const std::exception& e) {
             LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();

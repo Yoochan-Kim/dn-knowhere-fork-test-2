@@ -40,21 +40,12 @@ class FlatVdpuIndexNode : public IndexNode {
     }
 
     Status
-    Add(const DataSetPtr dataset, std::shared_ptr<Config> cfg, bool) override {
+    Add(const DataSetPtr dataset, std::shared_ptr<Config>, bool) override {
         if (!this->index_) {
             LOG_KNOWHERE_ERROR_ << "Can not add data to empty VDPU Flat index.";
             return Status::empty_index;
         }
-        
-        const auto& f_cfg = dynamic_cast<const FlatVdpuConfig&>(*cfg);
-
-        if (bool is_cosine = IsMetricType(f_cfg.metric_type.value(), knowhere::metric::COSINE); is_cosine) {
-            auto normalized_data = CopyAndNormalizeVecs((const DataType*)dataset->GetTensor(), 
-                                                       dataset->GetRows(), dataset->GetDim());
-            index_->add(dataset->GetRows(), normalized_data.get());
-        } else {
-            index_->add(dataset->GetRows(), (const DataType*)dataset->GetTensor());
-        }
+        index_->add(dataset->GetRows(), (const DataType*)dataset->GetTensor());
         return Status::success;
     }
 
@@ -78,13 +69,7 @@ class FlatVdpuIndexNode : public IndexNode {
         faiss::SearchParameters search_params;
         search_params.sel = id_selector;
         
-        if (bool is_cosine = IsMetricType(f_cfg.metric_type.value(), knowhere::metric::COSINE); is_cosine) {
-            auto normalized_query = CopyAndNormalizeVecs((const DataType*)dataset->GetTensor(), 
-                                                        dataset->GetRows(), dataset->GetDim());
-            index_->search(query_count, normalized_query.get(), k, distances.get(), ids.get(), &search_params);
-        } else {
-            index_->search(query_count, (const float*)dataset->GetTensor(), k, distances.get(), ids.get(), &search_params);
-        }
+        index_->search(query_count, (const float*)dataset->GetTensor(), k, distances.get(), ids.get(), &search_params);
 
         return GenResultDataSet(query_count, k, std::move(ids), std::move(distances));
     }
