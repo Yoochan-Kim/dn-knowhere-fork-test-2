@@ -98,7 +98,7 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
         size_t intersection_count = 0;
         for (const auto& label : test_set) {
             if (gt_set.count(label) > 0) {
-                intersection_count++;
+                ++intersection_count;
             }
         }
 
@@ -144,7 +144,7 @@ TEST_F(VdpuIndexIVFFlatTest, NprobeParameter) {
             &params));
 
     bool found_result = false;
-    for (size_t i = 0; i < K; i++) {
+    for (size_t i = 0; i < K; ++i) {
         if (result_labels[i] >= 0) {
             found_result = true;
             break;
@@ -183,7 +183,7 @@ TEST_F(VdpuIndexIVFFlatTest, RecallTest) {
 
     float test_recall = 0.0f;
 
-    for (size_t q = 0; q < NUM_QUERIES; q++) {
+    for (size_t q = 0; q < NUM_QUERIES; ++q) {
         std::vector<faiss::idx_t> test_q(
                 result_labels.begin() + q * K,
                 result_labels.begin() + (q + 1) * K);

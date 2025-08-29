@@ -279,7 +279,7 @@ std::size_t VdpuInvertedListScanner::scan_codes(
     // Distance calculation using VdpuDistanceComputer
     // (internal VDPU acceleration attempt with automatic CPU fallback when
     // needed)
-    for (std::size_t i = 0; i < n; i++) {
+    for (std::size_t i = 0; i < n; ++i) {
         if (sel && !sel->is_member(ids[i])) {
             continue;
         }
@@ -306,12 +306,12 @@ std::size_t VdpuInvertedListScanner::scan_codes(
         // Update heap
         if (!keep_max && dis < distances[0]) {
             maxheap_replace_top(k, distances, labels, dis, ids[i]);
-            nup++;
+            ++nup;
         } else if (keep_max && dis > distances[0]) {
             minheap_replace_top(k, distances, labels, dis, ids[i]);
-            nup++;
+            ++nup;
         }
-        scan_cnt++;
+        ++scan_cnt;
     }
     return nup;
 }

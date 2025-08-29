@@ -195,7 +195,7 @@ class VdpuIndexHnswSearchRecallTest
         size_t intersection_count = 0;
         for (const auto& label : test_set) {
             if (gt_set.count(label) > 0) {
-                intersection_count++;
+                ++intersection_count;
             }
         }
 
@@ -251,7 +251,7 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
 
     float test_recall = 0.0f;
 
-    for (size_t q = 0; q < NUM_QUERIES; q++) {
+    for (size_t q = 0; q < NUM_QUERIES; ++q) {
         std::vector<faiss::idx_t> test_q(
                 result_labels.begin() + q * K,
                 result_labels.begin() + (q + 1) * K);

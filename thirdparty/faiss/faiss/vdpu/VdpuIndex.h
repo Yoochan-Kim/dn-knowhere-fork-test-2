@@ -74,7 +74,7 @@ class VdpuIndex : public BaseIndex {
 
         try {
             std::vector<std::vector<float>> vectors(n);
-            for (size_t i = 0; i < n; i++) {
+            for (size_t i = 0; i < n; ++i) {
                 vectors[i].assign(x + i * this->d, x + (i + 1) * this->d);
             }
             vdpu_->write_multiple_vectors(n, this->d, vectors, start_idx);
