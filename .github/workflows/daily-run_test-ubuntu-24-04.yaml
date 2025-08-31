@@ -89,3 +89,84 @@ jobs:
           slack_from: ${{ vars.SLACK_FROM_BOT }}
           slack_channel: ${{ vars.CI_SHERIFF_SLACK_CHANNEL_NAME }}
           message: "*dnknowhere faiss - Ubuntu 24.04 UnitTest & VDPUMockup*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"
+  asan_test:
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere'
+    needs: run_test
+    timeout-minutes: 60
+
+    steps:
+      - name: Register test to report service
+        if: github.event_name != 'workflow_dispatch'
+        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        with:
+          title: "faiss - ASAN Test"
+          subtitle: "(ubuntu 24.04)"
+          extra_job_name: "--asan"
+          github_token: ${{ secrets.GH_TOKEN }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: run_test.py
+        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        with:
+          is_test: "true"
+          is_vdpu_mockup: "true"
+          is_asan: "true"
+
+      - name: Send slack message
+        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          slack_from: ${{ vars.SLACK_FROM_BOT }}
+          slack_channel: ${{ vars.CI_SHERIFF_SLACK_CHANNEL_NAME }}
+          message: "*dnknowhere faiss - Ubuntu 24.04 ASAN Test*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"
+
+  tsan_test:
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere'
+    needs: run_test
+    timeout-minutes: 60
+
+    steps:
+      - name: Register test to report service
+        if: github.event_name != 'workflow_dispatch'
+        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        with:
+          title: "faiss - TSAN Test"
+          subtitle: "(ubuntu 24.04)"
+          extra_job_name: "--tsan"
+          github_token: ${{ secrets.GH_TOKEN }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: run_test.py
+        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        with:
+          is_test: "true"
+          is_vdpu_mockup: "true"
+          is_tsan: "true"
+
+      - name: Send slack message
+        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        if: always() && github.event_name == 'workflow_dispatch'
+        with:
+          slack_from: ${{ vars.SLACK_FROM_BOT }}
+          slack_channel: ${{ vars.CI_SHERIFF_SLACK_CHANNEL_NAME }}
+          message: "*dnknowhere faiss - Ubuntu 24.04 TSAN Test*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"

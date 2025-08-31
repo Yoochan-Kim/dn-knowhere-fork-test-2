@@ -22,6 +22,10 @@ env:
   USER_EMAIL: devops@dnotitia.com
   USER_NAME: devops-dn
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
 jobs:
   SonarQube:
     name: SonarQube Scan
@@ -52,7 +56,8 @@ jobs:
           analysis_sources: ${{ vars.ANALYSIS_SOURCE_PATH}}
           workspace_build_path: ${{ vars.WORKSPACE_BUILD_PATH }}
           is_build_wrapper: true
-          build_command: /usr/bin/python3 ./run_test.py --build --vdpu_mockup
+          build_command: ${{ vars.BUILD_COMMAND }}
           bw_output_path: bw-output
           sonar_exclusions: ${{ vars.SONARQUBE_EXCLUSION }}
           sonar_coverage_exclusions: ${{ vars.SONARQUBE_COVERAGE_EXCLUSION }}
+          sonar_llvm_cov_report_path: ${{ vars.SONARQUBE_COVERAGE_PATH }}
