@@ -2,8 +2,8 @@
 #include "catch2/generators/catch_generators.hpp"
 
 auto vdpu_ivf_config = [](knowhere::Json& conf) {
-    conf[knowhere::indexparam::NLIST] = 100;
-    conf[knowhere::indexparam::NPROBE] = 8;
+    conf[knowhere::indexparam::NLIST] = 16;
+    conf[knowhere::indexparam::NPROBE] = 16;
 };
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Index Registration", "[VDPU_IVF_FLAT][VDPU]") {
@@ -64,4 +64,12 @@ TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Serialize", "[VDPU_IVF_FLAT][VD
     auto nb = GENERATE(256, 1000);
 
     TestSerialize("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+}
+
+TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Recall", "[VDPU_IVF_FLAT][VDPU]") {
+    const float kMinRecall = 0.95f;
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
+    auto dim = GENERATE(512);
+    auto nb = GENERATE(256, 1000);
+    TestRecall("VDPU_IVF_FLAT", distance_type, dim, nb, kMinRecall, vdpu_ivf_config);
 }

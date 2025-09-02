@@ -1,8 +1,8 @@
 #include "vdpu_test_fixture.h"
 #include "catch2/generators/catch_generators.hpp"
 
-auto vdpu_flat_config = [](knowhere::Json& conf) {
-    // VDPU_FLAT은 기본 설정만 사용
+auto vdpu_flat_config = [](knowhere::Json&) {
+    // No additional parameters for VDPU_FLAT
 };
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Index Registration", "[VDPU_FLAT][VDPU]") {
@@ -47,4 +47,13 @@ TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Serialize", "[VDPU_FLAT][VDPU]") {
     auto nb = GENERATE(256, 1000);
 
     TestSerialize("VDPU_FLAT", distance_type, dim, nb, vdpu_flat_config);
+}
+
+TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Recall", "[VDPU_FLAT][VDPU]") {
+    const float kMinRecall = 1.0f;
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
+    auto dim = GENERATE(512);
+    auto nb = GENERATE(256, 1000);
+
+    TestRecall("VDPU_FLAT", distance_type, dim, nb, kMinRecall, vdpu_flat_config);
 }

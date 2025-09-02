@@ -53,3 +53,12 @@ TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Serialize", "[VDPU_HNSW][VDPU]") {
 
     TestSerialize("VDPU_HNSW", distance_type, dim, nb, vdpu_hnsw_config);
 }
+
+TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Recall", "[VDPU_HNSW][VDPU]") {
+    const float kMinRecall = 0.95f;
+    auto distance_type = GENERATE("L2", "IP", "COSINE");
+    auto dim = GENERATE(512);
+    auto nb = GENERATE(256, 1000);
+
+    TestRecall("VDPU_HNSW", distance_type, dim, nb, kMinRecall, vdpu_hnsw_config);
+}
