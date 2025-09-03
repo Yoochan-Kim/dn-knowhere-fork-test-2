@@ -17,7 +17,7 @@ def main():
             build()
 
     if args.test:
-        run_ctest()
+        run_ctest(args)
 
     if args.test and args.coverage:
         run_coverage()
@@ -50,11 +50,15 @@ def check_build_options(args):
         if not args.vdpu_mockup or not args.test:
             raise RuntimeError("--coverage compile option must be used with --build and --vdpu_mockup")
 
-def run_ctest():
+def run_ctest(args):
     cwd = os.getcwd()
     build_path = os.path.join(cwd, 'build')
     os.chdir(build_path)
-    result = subprocess.call('ctest --output-on-failure', shell=True)
+    if args.tsan:
+        result = subprocess.call('OMP_NUM_THREADS=1 ctest --output-on-failure --timeout 2500', shell=True)
+    else:
+        result = subprocess.call('ctest --output-on-failure', shell=True)
+
     if result != 0:
         raise RuntimeError('unittest failed!')
     os.chdir(cwd)
