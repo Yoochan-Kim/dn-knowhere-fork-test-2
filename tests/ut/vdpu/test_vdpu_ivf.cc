@@ -12,64 +12,64 @@ TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Index Registration", "[VDPU_IVF
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Train", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestTrain("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestTrain("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Add", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestAdd("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestAdd("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Search", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestSearch("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestSearch("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT GetVectorByIds", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestGetVectorByIds("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestGetVectorByIds("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT GetIndexMeta", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestGetIndexMeta("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestGetIndexMeta("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Data Types", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestDataTypes("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestDataTypes("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Serialize", "[VDPU_IVF_FLAT][VDPU]") {
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
 
-    TestSerialize("VDPU_IVF_FLAT", distance_type, dim, nb, vdpu_ivf_config);
+    TestSerialize("VDPU_IVF_FLAT", distance_type, dimension, total_count, vdpu_ivf_config);
 }
 
 TEST_CASE_METHOD(VdpuTestFixture, "VDPU IVF FLAT Recall", "[VDPU_IVF_FLAT][VDPU]") {
     const float kMinRecall = 0.95f;
     auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dim = GENERATE(512);
-    auto nb = GENERATE(256, 1000);
-    TestRecall("VDPU_IVF_FLAT", distance_type, dim, nb, kMinRecall, vdpu_ivf_config);
+    auto dimension = GENERATE(512);
+    auto total_count = GENERATE(256, 1000);
+    TestRecall("VDPU_IVF_FLAT", distance_type, dimension, total_count, kMinRecall, vdpu_ivf_config);
 }
