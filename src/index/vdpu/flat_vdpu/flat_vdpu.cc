@@ -81,7 +81,25 @@ class FlatVdpuIndexNode : public IndexNode {
 
     expected<DataSetPtr>
     GetVectorByIds(const DataSetPtr dataset) const override {
-        return expected<DataSetPtr>::Err(Status::not_implemented, "GetVectorByIds not supported for VDPU_FLAT yet");
+        if (!index_) {
+            return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
+        }
+        
+        auto dim = Dim();
+        auto rows = dataset->GetRows();
+        auto ids = dataset->GetIds();
+        
+        auto data = std::make_unique<DataType[]>(dim * rows);
+        for (int64_t i = 0; i < rows; ++i) {
+            const auto id = ids[i];
+            try {
+                index_->reconstruct(id, data.get() + i * dim);
+            } catch (const std::exception& e) {
+                LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
+                return expected<DataSetPtr>::Err(Status::faiss_inner_error, e.what());
+            }
+        }
+        return GenResultDataSet(rows, dim, std::move(data));
     }
 
     static bool
@@ -105,7 +123,7 @@ class FlatVdpuIndexNode : public IndexNode {
 
     expected<DataSetPtr>
     GetIndexMeta(std::unique_ptr<Config>) const override {
-        return expected<DataSetPtr>::Err(Status::not_implemented, "GetIndexMeta not supported for VDPU_FLAT yet");
+        return expected<DataSetPtr>::Err(Status::not_implemented, "GetIndexMeta not supported for VDPU_FLAT");
     }
 
     Status

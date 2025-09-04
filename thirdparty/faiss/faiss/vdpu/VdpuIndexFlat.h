@@ -28,6 +28,7 @@ class VdpuIndexFlat : public vdpu::VdpuIndex<Index> {
 
     void reset() override;
     
+    void reconstruct(idx_t key, float* recons) const override;
 
    private:
     static constexpr std::size_t kChunkSize = 1000; // NOTE: temporary implementation

@@ -52,6 +52,12 @@ void VdpuIndexFlat::reset() {
     vectors.shrink_to_fit(); // 메모리 해제
 }
 
+// Note(yoochan.kim): Added to maintain consistency with faiss interface
+void VdpuIndexFlat::reconstruct(idx_t key, float* recons) const {
+    const float* vector_data = &vectors[key * d];
+    std::copy(vector_data, vector_data + d, recons);
+}
+
 std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
         const std::vector<float>& query_vector,
         const vdpu::VdpuIndexParameters& params) const {
