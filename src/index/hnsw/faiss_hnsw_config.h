@@ -13,7 +13,6 @@
 #define FAISS_HNSW_CONFIG_H
 
 #include "index/hnsw/base_hnsw_config.h"
-#include "index/vdpu/faiss_vdpu_config.h"
 #include "knowhere/comp/index_param.h"
 #include "knowhere/config.h"
 #include "knowhere/tolower.h"
@@ -242,54 +241,6 @@ class FaissHnswPrqConfig : public FaissHnswConfig {
             }
             default:
                 break;
-        }
-        return Status::success;
-    }
-};
-
-class FaissVdpuHnswConfig : public FaissHnswConfig {
- public:
-    // VDPU configuration parameters
-    VDPU_CONFIG_FIELDS
-    
-    // VDPU HNSW configuration parameters
-    CFG_BOOL use_all_candidates_for_search;
-    CFG_BOOL use_minimum_index_of_neighbors;
-    CFG_INT minimum_count;
-
-    KNOHWERE_DECLARE_CONFIG(FaissVdpuHnswConfig) {
-        VDPU_CONFIG_DECLARE
-        KNOWHERE_CONFIG_DECLARE_FIELD(use_all_candidates_for_search)
-            .description("Use all candidates for search")
-            .set_default(false)
-            .for_search();
-        KNOWHERE_CONFIG_DECLARE_FIELD(use_minimum_index_of_neighbors)
-            .description("Use minimum index of neighbors for search")
-            .set_default(false)
-            .for_search();
-        KNOWHERE_CONFIG_DECLARE_FIELD(minimum_count)
-            .description("Minimum count of neighbors for search")
-            .set_default(1000)
-            .for_search();
-    }
-    
-    VDPU_GET_CONFIG_METHOD
-
-    Status
-    CheckAndAdjust(PARAM_TYPE param_type, std::string* err_msg) override {
-        // check the base class
-        const auto base_status = FaissHnswConfig::CheckAndAdjust(param_type, err_msg);
-        if (base_status != Status::success) {
-            return base_status;
-        }
-
-        // check our parameters
-        if (param_type == PARAM_TYPE::TRAIN) {
-            // prohibit refine
-            if (refine.value_or(false) || refine_type.has_value()) {
-                std::string msg = "refine is not supported for this index";
-                return HandleError(err_msg, msg, Status::invalid_args);
-            }
         }
         return Status::success;
     }
