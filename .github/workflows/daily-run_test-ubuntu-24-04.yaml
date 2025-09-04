@@ -171,10 +171,10 @@ jobs:
           message: "*dnknowhere faiss - Ubuntu 24.04 ASAN Test*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"
 
   tsan_test:
-    runs-on: dnknowhere-runner-ubuntu-24-04
+    runs-on: dnknowhere-gpu-runner-ubuntu-24-04
     if: github.repository == 'dnload/dnknowhere'
     needs: stress_test
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Register test to report service
