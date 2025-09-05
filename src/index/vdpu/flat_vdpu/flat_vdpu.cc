@@ -244,7 +244,6 @@ class FlatVdpuIndexNode : public IndexNode {
 };
 
 
-KNOWHERE_SIMPLE_REGISTER_GLOBAL(VDPU_FLAT, FlatVdpuIndexNode, fp32,
-                                  knowhere::feature::NO_TRAIN | knowhere::feature::KNN | knowhere::feature::FLOAT32)
+KNOWHERE_SIMPLE_REGISTER_GLOBAL(VDPU_FLAT, FlatVdpuIndexNode, fp32, knowhere::feature::KNN | knowhere::feature::FLOAT32)
 
 } // namespace knowhere
