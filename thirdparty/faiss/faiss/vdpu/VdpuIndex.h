@@ -89,13 +89,6 @@ class VdpuIndex : public BaseIndex {
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
     std::unique_ptr<::vdpu::IVDPU, VdpuDeleter> vdpu_{nullptr};
 
-    // Supported vector dimensions for VDPU
-    static constexpr std::array<uint32_t, 4> kSupportedVectorDimSize = {
-            256,
-            512,
-            768,
-            1024};
-
     void init_vdpu_engine() {
         // Check available FPGA cards
         auto available_fpga = check_available_fpga_cards();
@@ -106,9 +99,9 @@ class VdpuIndex : public BaseIndex {
 
         // Check dimension support
         if (!is_dimension_supported()) {
-            std::cout
-                    << "[DEBUG][Warning] VDPU only supports 256, 512, 768 and 1024 dimensions, current dim: "
-                    << this->d << "\n";
+            std::cout << "[DEBUG][Warning] VDPU only supports " 
+                    << get_supported_dimensions_string() 
+                    << " dimensions, current dim: " << this->d << "\n";
             return;
         }
 
@@ -178,11 +171,23 @@ class VdpuIndex : public BaseIndex {
         return available_fpga;
     }
 
+    
+    // TODO(yoochan.kim): Modify this when the VDPU interface is updated to support engine-specific kSupportedVectorDimSize
+    std::string get_supported_dimensions_string() const {
+        std::string result;
+        for (const auto& dim : F210Config::kSupportedVectorDimSize) {
+            if (!result.empty()) result += ", ";
+            result += std::to_string(dim);
+        }
+        return result;
+    }
+
+    // TODO(yoochan.kim): Modify this when the VDPU interface is updated to support engine-specific kSupportedVectorDimSize
     bool is_dimension_supported() const {
         return std::find(
-                       kSupportedVectorDimSize.begin(),
-                       kSupportedVectorDimSize.end(),
-                       this->d) != kSupportedVectorDimSize.end();
+                       F210Config::kSupportedVectorDimSize.begin(),
+                       F210Config::kSupportedVectorDimSize.end(),
+                       this->d) != F210Config::kSupportedVectorDimSize.end();
     }
 
     bool is_config_valid() const {
