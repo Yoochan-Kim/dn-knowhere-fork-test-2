@@ -897,7 +897,7 @@ Index* read_index(IOReader* f, int io_flags) {
         // leak!
         idx = idxf;
     } else if (h == fourcc("IxFv")) {
-        VdpuIndexFlat* idxf = new VdpuIndexFlat();
+        vdpu::VdpuIndexFlat* idxf = new vdpu::VdpuIndexFlat();
         read_index_header(idxf, f);
         READ1(idxf->vdpu_config.log_idset);
         READ1(idxf->vdpu_config.vdpu_sw_reset);
@@ -1181,7 +1181,7 @@ Index* read_index(IOReader* f, int io_flags) {
         read_InvertedLists(ivf_cc, f, io_flags);
         idx = ivf_cc;
     } else if (h == fourcc("IwFv")) {
-        VdpuIndexIVFFlat* ivfl_vdpu = new VdpuIndexIVFFlat();
+        vdpu::VdpuIndexIVFFlat* ivfl_vdpu = new vdpu::VdpuIndexIVFFlat();
         read_ivf_header(ivfl_vdpu, f);
         ivfl_vdpu->code_size = ivfl_vdpu->d * sizeof(float);
         if (ivfl_vdpu->is_cosine) {
@@ -1426,7 +1426,7 @@ Index* read_index(IOReader* f, int io_flags) {
         if (h == fourcc("IHN5"))
             idxhnsw = new IndexHNSWProductResidualQuantizerCosine();
         if (h == fourcc("IHNv"))
-            idxhnsw = new VdpuIndexHNSW();
+            idxhnsw = new vdpu::VdpuIndexHNSW();
         read_index_header(idxhnsw, f);
         if (h == fourcc("IHNc")) {
             READ1(idxhnsw->keep_max_size_level0);
@@ -1441,7 +1441,7 @@ Index* read_index(IOReader* f, int io_flags) {
             dynamic_cast<IndexPQ*>(idxhnsw->storage)->pq.compute_sdc_table();
         }
         if (h == fourcc("IHNv")) {
-            auto idx_vdpu_hnsw = dynamic_cast<VdpuIndexHNSW*>(idxhnsw);
+            auto idx_vdpu_hnsw = dynamic_cast<vdpu::VdpuIndexHNSW*>(idxhnsw);
             READ1(idx_vdpu_hnsw->vdpu_config.log_idset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);

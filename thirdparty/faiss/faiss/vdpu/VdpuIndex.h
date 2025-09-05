@@ -12,8 +12,7 @@
 #include <memory>
 #include <vector>
 
-namespace faiss {
-namespace vdpu {
+namespace faiss::vdpu{
 
 struct VdpuIndexParameters {
     IDSelector* sel = nullptr;
@@ -44,7 +43,7 @@ class VdpuIndex : public BaseIndex {
     VdpuIndex() : BaseIndex(), vdpu_config(), vdpu_(nullptr) {}
 
     template <typename... Args>
-    explicit VdpuIndex(vdpu::VdpuConfig config, Args&&... args)
+    explicit VdpuIndex(VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
               vdpu_config(config),
               vdpu_(nullptr) {
@@ -85,7 +84,7 @@ class VdpuIndex : public BaseIndex {
         }
     }
 
-    vdpu::VdpuConfig vdpu_config;
+    VdpuConfig vdpu_config;
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
     std::unique_ptr<::vdpu::IVDPU, VdpuDeleter> vdpu_{nullptr};
 
@@ -241,5 +240,5 @@ class VdpuIndex : public BaseIndex {
         }
     }
 }; // VdpuIndex
-} // namespace vdpu
-} // namespace faiss
+
+} // namespace faiss::vdpu

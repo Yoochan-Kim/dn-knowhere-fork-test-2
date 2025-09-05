@@ -4,13 +4,11 @@
 #include <random>
 #include "knowhere/utils.h"
 
-using namespace faiss;
-
 class VdpuIndexFlatTest : public ::testing::TestWithParam<bool> {
    protected:
     void SetUp() override {
-        index = std::make_unique<VdpuIndexFlat>(
-                DIMENSION, GetParam() ? METRIC_L2 : METRIC_INNER_PRODUCT, faiss::vdpu::VdpuConfig());
+        index = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
+                DIMENSION, GetParam() ? faiss::METRIC_L2 : faiss::METRIC_INNER_PRODUCT, faiss::vdpu::VdpuConfig());
 
         test_vectors = rt_utils::normed_vector_gen<float>(
                 DIMENSION, NUM_VECTORS, std::random_device{}());
@@ -27,7 +25,7 @@ class VdpuIndexFlatTest : public ::testing::TestWithParam<bool> {
     static constexpr size_t NUM_QUERIES = 10;
     static constexpr size_t K = 5;
 
-    std::unique_ptr<VdpuIndexFlat> index;
+    std::unique_ptr<faiss::vdpu::VdpuIndexFlat> index;
     std::vector<float> test_vectors;
 };
 
@@ -55,7 +53,7 @@ TEST_P(VdpuIndexFlatTest, TestSearch) {
     }
 
     std::vector<float> distances(K * NUM_QUERIES);
-    std::vector<idx_t> labels(K * NUM_QUERIES);
+    std::vector<faiss::idx_t> labels(K * NUM_QUERIES);
     index->search(
             NUM_QUERIES,
             query_vector.data(),
@@ -96,7 +94,7 @@ TEST_P(VdpuIndexFlatTest, ReloadVectors) {
     }
 
     std::vector<float> distances(K * NUM_QUERIES);
-    std::vector<idx_t> labels(K * NUM_QUERIES);
+    std::vector<faiss::idx_t> labels(K * NUM_QUERIES);
     index->search(
             NUM_QUERIES,
             query_vector.data(),

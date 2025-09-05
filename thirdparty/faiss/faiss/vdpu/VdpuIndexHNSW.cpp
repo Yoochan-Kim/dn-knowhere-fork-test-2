@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace faiss {
+namespace faiss::vdpu {
 
 /**************************************************************
  * Implementation of VdpuIndexHNSW
@@ -20,17 +20,17 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         int d,
         int M,
         MetricType metric,
-        vdpu::VdpuConfig config)
-        : vdpu::VdpuIndex<IndexHNSW>(config, new IndexFlat(d, metric), M) {
+        VdpuConfig config)
+        : VdpuIndex<IndexHNSW>(config, new IndexFlat(d, metric), M) {
     own_fields = true; // We own the storage
 }
 
-DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
+faiss::DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
     // Note(roydh): Return a new VdpuDistanceComputer instance for external use
     // This follows the pattern of other Index implementations
     // Note(taejun): Also, sonarqube suggests to avoid returning a raw pointer,
     // but in this case, we follow the existing pattern in Faiss for compatibility.
-    return new vdpu::VdpuDistanceComputer(this, vdpu_.get());
+    return new VdpuDistanceComputer(this, vdpu_.get());
 }
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
@@ -58,7 +58,7 @@ void VdpuIndexHNSW::search(
     }
 
     // setup search parameter
-    vdpu::VdpuIndexParameters vdpu_params;
+    VdpuIndexParameters vdpu_params;
 
     if (params != nullptr) {
         vdpu_params.sel = params->sel;
@@ -87,7 +87,7 @@ void VdpuIndexHNSW::search(
             labels,
             vdpu_params,
             [this](const std::vector<float>& query_vector,
-                   const vdpu::VdpuIndexParameters& vdpu_params_in) {
+                   const VdpuIndexParameters& vdpu_params_in) {
                 return hnsw_search_single_query(query_vector, vdpu_params_in);
             });
 }
@@ -102,7 +102,7 @@ void VdpuIndexHNSW::reset() {
 std::vector<std::pair<float, size_t>> VdpuIndexHNSW::
         hnsw_search_single_query(
                 const std::vector<float>& query_vector,
-                const vdpu::VdpuIndexParameters& params) const {
+                const VdpuIndexParameters& params) const {
     if (hnsw.entry_point == -1) {
         std::cout << "entry_point가 -1\n";
         std::vector<std::pair<float, size_t>> dummy;
@@ -192,7 +192,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
         const std::vector<float>& query_vector,
         const size_t search_level,
         std::queue<size_t>& candidates,
-        const vdpu::VdpuIndexParameters& params) const {
+        const VdpuIndexParameters& params) const {
     std::priority_queue<std::pair<float, size_t>> top_candidates;
 
     bool is_distance_based_stop = false;
@@ -297,7 +297,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors(
         const size_t node_id,
         const size_t search_level,
         std::vector<bool>& is_calculated,
-        const vdpu::VdpuIndexParameters& params,
+        const VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> neighbors_index;
     size_t begin, end;
@@ -329,7 +329,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors_from_all_candidates(
         const size_t search_level,
         std::vector<bool>& is_calculated,
         std::vector<bool>& is_visited,
-        const vdpu::VdpuIndexParameters& params,
+        const VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> all_neighbors_index;
     std::vector<size_t> neighbors_index;
@@ -360,7 +360,7 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_next_hop_neighbors(
         std::vector<bool>& is_calculated,
         std::vector<bool>& is_visited,
         const size_t last_hop_start_index,
-        const vdpu::VdpuIndexParameters& params,
+        const VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> next_hop_neighbors_index;
     for (size_t i = last_hop_start_index; i < vdpu_calculate_index.size();
@@ -390,7 +390,7 @@ std::vector<size_t> VdpuIndexHNSW::
                 const size_t search_level,
                 std::vector<bool>& is_calculated,
                 std::vector<bool>& is_visited,
-                const vdpu::VdpuIndexParameters& params,
+                const VdpuIndexParameters& params,
                 float& accumulated_alpha) const {
     const size_t minimum_count = params.hnsw.minimum_count;
     std::vector<size_t> minimum_index_of_neighbors;
@@ -443,4 +443,4 @@ std::vector<size_t> VdpuIndexHNSW::
     return minimum_index_of_neighbors;
 }
 
-} // namespace faiss
+} // namespace faiss::vdpu

@@ -592,7 +592,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         if (idx->is_cosine) {
             WRITEVECTOR(idxf->code_norms);
         }
-    } else if (const VdpuIndexFlat* idxf = dynamic_cast<const VdpuIndexFlat*>(idx)) {
+    } else if (const vdpu::VdpuIndexFlat* idxf = dynamic_cast<const vdpu::VdpuIndexFlat*>(idx)) {
         uint32_t h = fourcc("IxFv");
         WRITE1(h);
         write_index_header(idx, f);
@@ -867,7 +867,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         WRITE1(h);
         write_ivf_header(ivfl, f);
         write_InvertedLists(ivfl->invlists, f);
-    } else if (const VdpuIndexIVFFlat* ivfl_vdpu = dynamic_cast<const VdpuIndexIVFFlat*>(idx)) {
+    } else if (const vdpu::VdpuIndexIVFFlat* ivfl_vdpu = dynamic_cast<const vdpu::VdpuIndexIVFFlat*>(idx)) {
         uint32_t h = fourcc("IwFv");
         WRITE1(h);
         write_ivf_header(ivfl_vdpu, f);
@@ -1026,7 +1026,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
                 : dynamic_cast<const IndexHNSWPQCosine*>(idx)   ? fourcc("IHN7")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizer*>(idx)   ? fourcc("IHN6")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizerCosine*>(idx)   ? fourcc("IHN5")
-                : dynamic_cast<const VdpuIndexHNSW*>(idx) ? fourcc("IHNv")
+                : dynamic_cast<const vdpu::VdpuIndexHNSW*>(idx) ? fourcc("IHNv")
                                                                 : 0;
         FAISS_THROW_IF_NOT(h != 0);
         WRITE1(h);
@@ -1045,7 +1045,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
             write_index(idxhnsw->storage, f);
         }
         if (h == fourcc("IHNv")) {
-            auto idx_vdpu_hnsw = dynamic_cast<const VdpuIndexHNSW*>(idxhnsw);
+            auto idx_vdpu_hnsw = dynamic_cast<const vdpu::VdpuIndexHNSW*>(idxhnsw);
             WRITE1(idx_vdpu_hnsw->vdpu_config.log_idset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);

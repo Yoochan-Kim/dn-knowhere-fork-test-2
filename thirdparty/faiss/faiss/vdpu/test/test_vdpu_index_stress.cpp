@@ -6,8 +6,6 @@
 #include <rt_utils/utils.h>
 #include <random>
 
-using namespace faiss;
-
 //NOTE: this stress test is designed to test the functionality and stability of each index implementation
 //rather than evaluating the algorithm itself during development. It aims to verify that basic recall
 //rates are achieved using a sufficiently large number of elements.
@@ -37,14 +35,14 @@ struct VdpuIndexStressTest : public ::testing::Test {
     static std::vector<float> test_vectors;
 
     std::vector<float> distances;
-    std::vector<idx_t> labels;
+    std::vector<faiss::idx_t> labels;
 
     double calculate_self_retrieval_rate() { // TODO: Test code refactoring needed, other index has similar code
         size_t correct = 0;
         for (size_t i = 0; i < NUM_VECTORS; ++i) {
             bool found_self = false;
             for (size_t j = 0; j < K; ++j) { // TODO: check all K results are fully retrieved
-                if (labels[i * K + j] == static_cast<idx_t>(i)) {
+                if (labels[i * K + j] == static_cast<faiss::idx_t>(i)) {
                     found_self = true;
                 }
             }
@@ -61,7 +59,7 @@ std::vector<float> VdpuIndexStressTest::test_vectors;
 
 TEST_F(VdpuIndexStressTest, index_flat) {
     // Use vdpu_config for consistency with other tests
-    VdpuIndexFlat index(DIMENSION, METRIC_L2, vdpu_config);
+    faiss:vdpu::VdpuIndexFlat index(DIMENSION, faiss::METRIC_L2, vdpu_config);
 
     std::cout << "Add Vectors " << NUM_VECTORS << std::endl;
     index.add(NUM_VECTORS, test_vectors.data());
@@ -78,10 +76,10 @@ TEST_F(VdpuIndexStressTest, index_flat) {
 
 TEST_F(VdpuIndexStressTest, index_flat_ivf) {
     // Create quantizer for IVFFlat
-    auto quantizer = std::make_unique<IndexFlat>(DIMENSION, METRIC_L2);
+    auto quantizer = std::make_unique<faiss::IndexFlat>(DIMENSION, faiss::METRIC_L2);
     
     // Create VdpuIndexIVFFlat with 1024 clusters
-    VdpuIndexIVFFlat index(quantizer.get(), DIMENSION, 1024, METRIC_L2, vdpu_config);
+    faiss::vdpu::VdpuIndexIVFFlat index(quantizer.get(), DIMENSION, 1024, faiss::METRIC_L2, vdpu_config);
     
     // Transfer ownership of quantizer to index
     index.own_fields = true;
@@ -97,7 +95,7 @@ TEST_F(VdpuIndexStressTest, index_flat_ivf) {
     labels.resize(NUM_VECTORS * K);
 
     // Set search parameters
-    IVFSearchParameters search_params;
+    faiss::IVFSearchParameters search_params;
     search_params.nprobe = index.nlist; // Search all clusters (nlist = 1024)
 
     std::cout << "Search Vectors " << NUM_VECTORS << " with nprobe=" << search_params.nprobe << std::endl;
@@ -110,7 +108,7 @@ TEST_F(VdpuIndexStressTest, index_flat_ivf) {
 }
 
 TEST_F(VdpuIndexStressTest, index_hnsw) {
-    VdpuIndexHNSW index(DIMENSION, 32, METRIC_L2, vdpu_config);
+    faiss::vdpu::VdpuIndexHNSW index(DIMENSION, 32, faiss::METRIC_L2, vdpu_config);
     
     index.hnsw.efSearch = 200;
 

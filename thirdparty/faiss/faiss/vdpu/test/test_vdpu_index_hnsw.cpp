@@ -12,8 +12,6 @@
 #include <string>
 #include <iomanip>
 
-using namespace faiss;
-
 // Define test parameters clearly
 struct TestParameters {
     bool use_cosine;
@@ -62,10 +60,10 @@ class VdpuIndexHnswSearchRecallTest
             vdpu_config.vdpu_sw_reset = false;
             vdpu_config.log_idset = true;
 
-            index = std::make_unique<faiss::VdpuIndexHNSW>(
+            index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(
                     DIMENSION,
                     HNSW_M,
-                    params.use_cosine ? METRIC_INNER_PRODUCT : METRIC_L2,
+                    params.use_cosine ? faiss::METRIC_INNER_PRODUCT : faiss::METRIC_L2,
                     vdpu_config);
 
             if (!index->is_vdpu_available()) {
@@ -161,7 +159,7 @@ class VdpuIndexHnswSearchRecallTest
             const float* query_data,
             std::vector<faiss::idx_t>& test_labels,
             std::vector<float>& test_distances,
-            const SearchParametersHnswVdpu& params) {
+            const faiss::vdpu::SearchParametersHnswVdpu& params) {
         test_labels.resize(K * num_queries_param);
         test_distances.resize(K * num_queries_param);
 
@@ -205,7 +203,7 @@ class VdpuIndexHnswSearchRecallTest
     // use all test fixtures as static variables to avoid reinitialization
     static bool initialized;
     static bool use_cosine;
-    static std::unique_ptr<faiss::VdpuIndexHNSW> index;
+    static std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> index;
     static std::vector<float> test_vectors;
     static std::vector<float> query_vectors;
 
@@ -216,7 +214,7 @@ class VdpuIndexHnswSearchRecallTest
 
 bool VdpuIndexHnswSearchRecallTest::initialized;
 bool VdpuIndexHnswSearchRecallTest::use_cosine;
-std::unique_ptr<faiss::VdpuIndexHNSW> VdpuIndexHnswSearchRecallTest::index;
+std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> VdpuIndexHnswSearchRecallTest::index;
 std::vector<float> VdpuIndexHnswSearchRecallTest::test_vectors;
 std::vector<float> VdpuIndexHnswSearchRecallTest::query_vectors;
 std::vector<faiss::idx_t> VdpuIndexHnswSearchRecallTest::ground_truth_labels;
@@ -236,7 +234,7 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
 
     auto params = GetParam();
 
-    SearchParametersHnswVdpu search_params;
+    faiss::vdpu::SearchParametersHnswVdpu search_params;
     search_params.use_all_candidates_for_search = params.use_all_candidates;
     search_params.use_minimum_index_of_neighbors = params.use_min_index;
     search_params.minimum_count = params.min_count;

@@ -32,9 +32,9 @@ class HnswVdpuIndexNode : public IndexNode {
             return Status::invalid_metric_type;
         }
 
-        std::unique_ptr<faiss::VdpuIndexHNSW> new_index;
+        std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> new_index;
         try {
-            new_index = std::make_unique<faiss::VdpuIndexHNSW>(dataset->GetDim(), hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
+            new_index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(dataset->GetDim(), hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
         } catch (const faiss::FaissException& e) {
             LOG_KNOWHERE_WARNING_ << "FAISS index creation error: " << e.what();
             return Status::faiss_inner_error;
@@ -103,7 +103,7 @@ class HnswVdpuIndexNode : public IndexNode {
                                static_cast<faiss::vdpu::VdpuIndex<faiss::IndexHNSW>*>(index_.get()));
         }
 
-        auto hnsw_search_params = std::make_unique<faiss::SearchParametersHnswVdpu>();
+        auto hnsw_search_params = std::make_unique<faiss::vdpu::SearchParametersHnswVdpu>();
         hnsw_search_params->use_all_candidates_for_search = hnsw_cfg.use_all_candidates_for_search.value();
         hnsw_search_params->use_minimum_index_of_neighbors = hnsw_cfg.use_minimum_index_of_neighbors.value();
         hnsw_search_params->minimum_count = hnsw_cfg.minimum_count.value();
@@ -233,7 +233,7 @@ class HnswVdpuIndexNode : public IndexNode {
             return Status::faiss_inner_error;
         }
         
-        index_.reset(dynamic_cast<faiss::VdpuIndexHNSW*>(index));
+        index_.reset(dynamic_cast<faiss::vdpu::VdpuIndexHNSW*>(index));
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Failed to cast index to VdpuIndexHNSW.";
             return Status::faiss_inner_error;
@@ -258,7 +258,7 @@ class HnswVdpuIndexNode : public IndexNode {
             return Status::faiss_inner_error;
         }
         
-        index_.reset(dynamic_cast<faiss::VdpuIndexHNSW*>(index));
+        index_.reset(dynamic_cast<faiss::vdpu::VdpuIndexHNSW*>(index));
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Failed to cast index to VdpuIndexHNSW.";
             return Status::faiss_inner_error;
@@ -314,7 +314,7 @@ class HnswVdpuIndexNode : public IndexNode {
     }
 
  private:
-    std::unique_ptr<faiss::VdpuIndexHNSW> index_;
+    std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> index_;
     std::string metric_type_;
 };
 

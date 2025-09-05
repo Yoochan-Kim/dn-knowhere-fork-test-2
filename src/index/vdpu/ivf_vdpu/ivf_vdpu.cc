@@ -71,7 +71,7 @@ class IvfVdpuIndexNode : public IndexNode {
         std::unique_ptr<faiss::IndexFlat> quantizer =
             std::make_unique<faiss::IndexFlatElkan>(dim, metric.value(), false, use_elkan);
         
-        index_ = std::make_unique<faiss::VdpuIndexIVFFlat>(
+        index_ = std::make_unique<faiss::vdpu::VdpuIndexIVFFlat>(
             quantizer.get(), dim, nlist, metric.value(), ivf_cfg.getVdpuConfig());
         
         index_->train(rows, (const float*)dataset->GetTensor());
@@ -247,7 +247,7 @@ class IvfVdpuIndexNode : public IndexNode {
             return Status::faiss_inner_error;
         }
         
-        index_.reset(dynamic_cast<faiss::VdpuIndexIVFFlat*>(index));
+        index_.reset(dynamic_cast<faiss::vdpu::VdpuIndexIVFFlat*>(index));
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Failed to cast to VdpuIndexIVFFlat.";
             return Status::invalid_binary_set;
@@ -273,7 +273,7 @@ class IvfVdpuIndexNode : public IndexNode {
             return Status::faiss_inner_error;
         }
         
-        index_.reset(dynamic_cast<faiss::VdpuIndexIVFFlat*>(index));
+        index_.reset(dynamic_cast<faiss::vdpu::VdpuIndexIVFFlat*>(index));
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Failed to cast to VdpuIndexIVFFlat.";
             return Status::invalid_binary_set;
@@ -325,7 +325,7 @@ class IvfVdpuIndexNode : public IndexNode {
     }
     
  private:
-    std::unique_ptr<faiss::VdpuIndexIVFFlat> index_ = nullptr;
+    std::unique_ptr<faiss::vdpu::VdpuIndexIVFFlat> index_ = nullptr;
 };
 
 KNOWHERE_SIMPLE_REGISTER_GLOBAL(VDPU_IVF_FLAT, IvfVdpuIndexNode, fp32, knowhere::feature::MMAP | knowhere::feature::FLOAT32)

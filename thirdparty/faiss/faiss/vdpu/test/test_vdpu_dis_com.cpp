@@ -25,10 +25,10 @@ class VdpuDistanceComputerTest : public ::testing::Test {
             vdpu_config.log_idset = true;
 
             if constexpr (USE_COSINE_DISTANCE) {
-                index = std::make_unique<faiss::VdpuIndexHNSW>(
+                index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(
                         dimension, M, faiss::METRIC_INNER_PRODUCT, vdpu_config);
             } else {
-                index = std::make_unique<faiss::VdpuIndexHNSW>(
+                index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(
                         dimension, M, faiss::METRIC_L2, vdpu_config);
             }
 
@@ -73,7 +73,7 @@ class VdpuDistanceComputerTest : public ::testing::Test {
     static constexpr float epsilon = 1e-5f;
 
     static bool initialized;
-    static std::unique_ptr<faiss::VdpuIndexHNSW> index;
+    static std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> index;
     static std::unique_ptr<faiss::vdpu::VdpuDistanceComputer> dist_computer;
     static std::vector<float> test_vectors;
     static std::vector<float> query_vectors;
@@ -84,7 +84,7 @@ template <bool USE_COSINE_DISTANCE>
 bool VdpuDistanceComputerTest<USE_COSINE_DISTANCE>::initialized = false;
 
 template <bool USE_COSINE_DISTANCE>
-std::unique_ptr<faiss::VdpuIndexHNSW>
+std::unique_ptr<faiss::vdpu::VdpuIndexHNSW>
         VdpuDistanceComputerTest<USE_COSINE_DISTANCE>::index;
 
 template <bool USE_COSINE_DISTANCE>

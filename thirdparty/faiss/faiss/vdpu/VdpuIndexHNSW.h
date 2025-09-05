@@ -12,7 +12,7 @@
 #include <faiss/vdpu/VdpuIndex.h>
 #include <index/hnsw/impl/IndexHNSWWrapper.h>
 
-namespace faiss {
+namespace faiss::vdpu {
 
 struct DistanceComputer;
 
@@ -25,15 +25,15 @@ struct SearchParametersHnswVdpu : knowhere::SearchParametersHNSWWrapper {
     ~SearchParametersHnswVdpu() = default;
 };
 
-class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
+class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
    public:
-    VdpuIndexHNSW() : vdpu::VdpuIndex<IndexHNSW>(){};
+    VdpuIndexHNSW() : VdpuIndex<IndexHNSW>(){};
 
     explicit VdpuIndexHNSW(
             int d,
             int M,
             MetricType metric,
-            vdpu::VdpuConfig config);
+            VdpuConfig config);
 
     void add(idx_t n, const float* x) override;
 
@@ -45,13 +45,13 @@ class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
             idx_t* labels,
             const SearchParameters* params = nullptr) const override;
 
-    DistanceComputer* get_distance_computer() const override;
+    faiss::DistanceComputer* get_distance_computer() const override;
 
     void reset() override;
 
     std::vector<std::pair<float, size_t>> hnsw_search_single_query(
             const std::vector<float>& query_vector,
-            const vdpu::VdpuIndexParameters& params) const;
+            const VdpuIndexParameters& params) const;
 
     size_t find_nearest_index_greedy(
             const std::vector<float>& query_vector,
@@ -62,7 +62,7 @@ class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
             const std::vector<float>& query_vector,
             const size_t search_level,
             std::queue<size_t>& candidates,
-            const vdpu::VdpuIndexParameters& params) const;
+            const VdpuIndexParameters& params) const;
 
     std::vector<size_t> get_neighbors_index(
             const size_t node_id,
@@ -72,7 +72,7 @@ class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
             const size_t node_id,
             const size_t search_level,
             std::vector<bool>& is_calculated,
-            const vdpu::VdpuIndexParameters& params,
+            const VdpuIndexParameters& params,
             float& accumulated_alpha) const;
 
     std::vector<size_t> get_index_of_neighbors_from_all_candidates(
@@ -80,7 +80,7 @@ class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
             const size_t search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
-            const vdpu::VdpuIndexParameters& params,
+            const VdpuIndexParameters& params,
             float& accumulated_alpha) const;
 
     std::vector<size_t> get_index_of_next_hop_neighbors(
@@ -89,7 +89,7 @@ class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
             const size_t last_hop_start_index,
-            const vdpu::VdpuIndexParameters& params,
+            const VdpuIndexParameters& params,
             float& accumulated_alpha) const;
 
     std::vector<size_t> get_minimum_index_of_neighbors_from_all_candidates(
@@ -97,7 +97,8 @@ class VdpuIndexHNSW : public vdpu::VdpuIndex<IndexHNSW> {
             const size_t search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
-            const vdpu::VdpuIndexParameters& params,
+            const VdpuIndexParameters& params,
             float& accumulated_alpha) const;
 };
-} // namespace faiss
+
+} // namespace faiss::vdpu

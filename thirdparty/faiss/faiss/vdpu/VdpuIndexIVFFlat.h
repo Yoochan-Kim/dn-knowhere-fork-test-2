@@ -13,22 +13,22 @@
 #include <faiss/vdpu/VdpuIndex.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 
-namespace faiss {
+namespace faiss::vdpu {
 
 struct DistanceComputer;
 
-class VdpuIndexIVFFlat : public vdpu::VdpuIndex<IndexIVFFlat> {
+class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
     friend struct VdpuInvertedListScanner; // Allow access to private members
 
    public:
-    VdpuIndexIVFFlat() : vdpu::VdpuIndex<IndexIVFFlat>() {}
+    VdpuIndexIVFFlat() : VdpuIndex<IndexIVFFlat>() {}
 
     explicit VdpuIndexIVFFlat(
             Index* quantizer,
             size_t d,
             size_t nlist,
             MetricType metric,
-            vdpu::VdpuConfig config);
+            VdpuConfig config);
 
     void add(idx_t n, const float* x) override;
 
@@ -58,7 +58,7 @@ class VdpuIndexIVFFlat : public vdpu::VdpuIndex<IndexIVFFlat> {
             const idx_t* centroid_index,
             std::size_t centroid_index_size) const;
 
-    DistanceComputer* get_distance_computer() const override;
+    faiss::DistanceComputer* get_distance_computer() const override;
 
     InvertedListScanner* get_InvertedListScanner(
             bool store_pairs = false,
@@ -97,4 +97,4 @@ struct VdpuInvertedListScanner : InvertedListScanner {
     virtual ~VdpuInvertedListScanner() {}
 };
 
-} // namespace faiss
+} // namespace faiss::vdpu

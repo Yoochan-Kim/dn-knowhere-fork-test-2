@@ -9,11 +9,11 @@
 #include "faiss/vdpu/VdpuConfig.h"
 #include <algorithm>
 
-namespace faiss {
+namespace faiss::vdpu {
 VdpuIndexFlat::VdpuIndexFlat(
         idx_t dimension,
         MetricType metric,
-        vdpu::VdpuConfig vdpu_config)
+        VdpuConfig vdpu_config)
         : vdpu::VdpuIndex<Index>(vdpu_config, dimension, metric) {}
 
 void VdpuIndexFlat::add(idx_t num_vectors, const float* vectors_ptr) {
@@ -31,7 +31,7 @@ void VdpuIndexFlat::search(
         const SearchParameters* params) const {
 
 
-        vdpu::VdpuIndexParameters vdpu_params;
+        VdpuIndexParameters vdpu_params;
         vdpu_params.k = k;
         vdpu_params.sel = params ? params->sel : nullptr;
     
@@ -41,7 +41,7 @@ void VdpuIndexFlat::search(
             distances_ptr,
             labels_ptr,
             vdpu_params,
-            [this](const std::vector<float>& query_vector, const vdpu::VdpuIndexParameters& vdpu_params_in) {
+            [this](const std::vector<float>& query_vector, const VdpuIndexParameters& vdpu_params_in) {
                 return search_single_query(query_vector, vdpu_params_in);
             });
 }
@@ -60,7 +60,7 @@ void VdpuIndexFlat::reconstruct(idx_t key, float* recons) const {
 
 std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
         const std::vector<float>& query_vector,
-        const vdpu::VdpuIndexParameters& params) const {
+        const VdpuIndexParameters& params) const {
 
     std::priority_queue<
             std::pair<float, size_t>,
@@ -107,4 +107,4 @@ std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
     return result;
 }
 
-} // namespace faiss
+} // namespace faiss::vdpu

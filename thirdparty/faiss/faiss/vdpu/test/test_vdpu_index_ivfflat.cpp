@@ -16,8 +16,6 @@
 #include <string>
 #include <vector>
 
-using namespace faiss;
-
 class VdpuIndexIVFFlatTest : public ::testing::Test {
    protected:
     // Essential test parameters
@@ -35,10 +33,10 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
         vdpu_config.vdpu_sw_reset = false;
         vdpu_config.log_idset = true;
 
-        auto quantizer = std::make_unique<IndexFlat>(DIMENSION, METRIC_L2);
+        auto quantizer = std::make_unique<faiss::IndexFlat>(DIMENSION, faiss::METRIC_L2);
 
-        index = std::make_unique<faiss::VdpuIndexIVFFlat>(
-                quantizer.get(), DIMENSION, NLIST, METRIC_L2, vdpu_config);
+        index = std::make_unique<faiss::vdpu::VdpuIndexIVFFlat>(
+                quantizer.get(), DIMENSION, NLIST, faiss::METRIC_L2, vdpu_config);
 
         index->own_fields = true;
         index->quantizer = quantizer.release();
@@ -105,7 +103,7 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
         return static_cast<float>(intersection_count) / k;
     }
 
-    std::unique_ptr<faiss::VdpuIndexIVFFlat> index;
+    std::unique_ptr<faiss::vdpu::VdpuIndexIVFFlat> index;
     std::vector<float> train_vectors;
     std::vector<float> test_vectors;
     std::vector<float> query_vectors;
@@ -132,7 +130,7 @@ TEST_F(VdpuIndexIVFFlatTest, NprobeParameter) {
     std::vector<faiss::idx_t> result_labels(K);
     std::vector<float> result_distances(K);
 
-    IVFSearchParameters params;
+    faiss::IVFSearchParameters params;
     params.nprobe = 16;
 
     EXPECT_NO_THROW(index->search(
@@ -154,12 +152,12 @@ TEST_F(VdpuIndexIVFFlatTest, NprobeParameter) {
 }
 
 TEST_F(VdpuIndexIVFFlatTest, InvertedListScanner) {
-    std::unique_ptr<InvertedListScanner> scanner(
+    std::unique_ptr<faiss::InvertedListScanner> scanner(
         index->get_InvertedListScanner(false, nullptr, nullptr));
     EXPECT_TRUE(scanner != nullptr);
 
     // Test scanner type is VdpuInvertedListScanner
-    auto vdpu_scanner = dynamic_cast<VdpuInvertedListScanner*>(scanner.get());
+    auto vdpu_scanner = dynamic_cast<faiss::vdpu::VdpuInvertedListScanner*>(scanner.get());
     EXPECT_TRUE(vdpu_scanner != nullptr);
 }
 
@@ -170,7 +168,7 @@ TEST_F(VdpuIndexIVFFlatTest, RecallTest) {
     std::vector<faiss::idx_t> result_labels(K * NUM_QUERIES);
     std::vector<float> result_distances(K * NUM_QUERIES);
 
-    IVFSearchParameters search_params;
+    faiss::IVFSearchParameters search_params;
     search_params.nprobe = 16;
 
     index->search(

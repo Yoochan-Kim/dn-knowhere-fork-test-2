@@ -5,15 +5,16 @@
 #include <faiss/vdpu/VdpuIndex.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 
-namespace faiss {
-class VdpuIndexFlat : public vdpu::VdpuIndex<Index> {
+namespace faiss::vdpu {
+
+class VdpuIndexFlat : public VdpuIndex<Index> {
    public:
-    VdpuIndexFlat() : vdpu::VdpuIndex<Index>(){};
+    VdpuIndexFlat() : VdpuIndex<Index>(){};
 
     explicit VdpuIndexFlat(
             idx_t dimension,
             MetricType metric = METRIC_L2,
-            vdpu::VdpuConfig vdpu_config = vdpu::VdpuConfig());
+            VdpuConfig vdpu_config = VdpuConfig());
 
     std::vector<float> vectors;
 
@@ -35,6 +36,7 @@ class VdpuIndexFlat : public vdpu::VdpuIndex<Index> {
 
     std::vector<std::pair<float, size_t>> search_single_query(
             const std::vector<float>& query_vector,
-            const vdpu::VdpuIndexParameters& params) const;
+            const VdpuIndexParameters& params) const;
 };
-} // namespace faiss
+
+} // namespace faiss::vdpu

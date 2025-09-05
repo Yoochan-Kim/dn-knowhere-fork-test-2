@@ -19,15 +19,15 @@
 #include <stdexcept>
 #include <thread>
 
-namespace faiss {
+namespace faiss::vdpu {
 
 VdpuIndexIVFFlat::VdpuIndexIVFFlat(
         Index* quantizer,
         std::size_t d,
         std::size_t nlist,
         MetricType metric,
-        vdpu::VdpuConfig config)
-        : vdpu::VdpuIndex<IndexIVFFlat>(config, quantizer, d, nlist, metric) {
+        VdpuConfig config)
+        : VdpuIndex<IndexIVFFlat>(config, quantizer, d, nlist, metric) {
     // VDPU initialization is handled by the base class
 }
 
@@ -210,10 +210,10 @@ void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem() {
 }
 
 
-DistanceComputer* VdpuIndexIVFFlat::get_distance_computer() const {
+faiss::DistanceComputer* VdpuIndexIVFFlat::get_distance_computer() const {
     // Note(roydh): Return a new VdpuDistanceComputer instance for external use
     // This follows the pattern of other Index implementations
-    return new vdpu::VdpuDistanceComputer(this, vdpu_.get());
+    return new VdpuDistanceComputer(this, vdpu_.get());
 }
 
 InvertedListScanner* VdpuIndexIVFFlat::get_InvertedListScanner(
@@ -316,4 +316,4 @@ std::size_t VdpuInvertedListScanner::scan_codes(
     return nup;
 }
 
-} // namespace faiss
+} // namespace faiss::vdpu

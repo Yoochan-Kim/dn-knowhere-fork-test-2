@@ -15,8 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace faiss {
-namespace vdpu {
+namespace faiss::vdpu {
 
 using idx_t = faiss::idx_t;
 
@@ -69,5 +68,5 @@ struct VdpuDistanceComputer : DistanceComputer {
             const size_t& dimension,
             const bool& is_similarity_metric);
 };
-} // namespace vdpu
-} // namespace faiss
+
+} // namespace faiss::vdpu

@@ -3,8 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace faiss {
-namespace vdpu {
+namespace faiss::vdpu {
 
 /**
  * @brief Hardware configuration settings for VDPU acceleration
@@ -30,5 +29,4 @@ struct VdpuConfig {
     }
 };
 
-} // namespace vdpu
-} // namespace faiss
+} // namespace faiss::vdpu

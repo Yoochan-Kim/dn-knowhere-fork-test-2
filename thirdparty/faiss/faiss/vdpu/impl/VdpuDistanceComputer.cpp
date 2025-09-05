@@ -18,8 +18,7 @@
 #include <limits>
 #include <vector>
 
-namespace faiss {
-namespace vdpu {
+namespace faiss::vdpu {
 
 // VdpuDistanceComputer implementation
 VdpuDistanceComputer::VdpuDistanceComputer(
@@ -189,5 +188,4 @@ float VdpuDistanceComputer::calculate_distance_faiss(
                                 : fvec_L2sqr(vec1, vec2, dimension);
 }
 
-} // namespace vdpu
-} // namespace faiss
+} // namespace faiss::vdpu

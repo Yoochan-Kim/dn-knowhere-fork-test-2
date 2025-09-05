@@ -33,7 +33,7 @@ class FlatVdpuIndexNode : public IndexNode {
             return metric.error();
         }
 
-        this->index_ = std::make_unique<faiss::VdpuIndexFlat>(
+        this->index_ = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
             dim, metric.value(), f_cfg.getVdpuConfig());
 
         return Status::success;
@@ -167,7 +167,7 @@ class FlatVdpuIndexNode : public IndexNode {
             return Status::faiss_inner_error;
         }
 
-        index_.reset(dynamic_cast<faiss::VdpuIndexFlat*>(index));
+        index_.reset(dynamic_cast<faiss::vdpu::VdpuIndexFlat*>(index));
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Failed to cast index to VdpuIndexFlat.";
             return Status::faiss_inner_error;
@@ -191,7 +191,7 @@ class FlatVdpuIndexNode : public IndexNode {
             LOG_KNOWHERE_WARNING_ << "FAISS deserialization error: " << e.what();
             return Status::faiss_inner_error;
         }
-        index_.reset(static_cast<faiss::VdpuIndexFlat*>(index));
+        index_.reset(static_cast<faiss::vdpu::VdpuIndexFlat*>(index));
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Failed to cast index to VdpuIndexFlat.";
             return Status::faiss_inner_error;
@@ -240,7 +240,7 @@ class FlatVdpuIndexNode : public IndexNode {
     }
     
  private:
-    std::unique_ptr<faiss::VdpuIndexFlat> index_ = nullptr;
+    std::unique_ptr<faiss::vdpu::VdpuIndexFlat> index_ = nullptr;
 };
 
 
