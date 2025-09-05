@@ -170,7 +170,7 @@ class IvfVdpuIndexNode : public IndexNode {
     }
 
     bool
-    HasRawData(const std::string& metric_type) const override {
+    HasRawData(const std::string&) const override {
         return true;
     }
 

@@ -103,22 +103,13 @@ class FlatVdpuIndexNode : public IndexNode {
     }
 
     static bool
-    StaticHasRawData(const knowhere::BaseConfig& config, const IndexVersion& version) {
-        const auto& f_cfg = dynamic_cast<const FlatConfig&>(config);
-        if (knowhere::Version(version) <= Version::GetMinimalVersion()) {
-            return !IsMetricType(f_cfg.metric_type.value(), metric::COSINE);
-        } else {
-            return true;
-        }
+    StaticHasRawData(const knowhere::BaseConfig&, const IndexVersion&) {
+        return true;
     }
 
     bool
-    HasRawData(const std::string& metric_type) const override {
-        if (this->version_ <= Version::GetMinimalVersion()) {
-            return !IsMetricType(metric_type, metric::COSINE);
-        } else {
-            return true;
-        }
+    HasRawData(const std::string&) const override {
+        return true;
     }
 
     expected<DataSetPtr>

@@ -181,6 +181,11 @@ class HnswVdpuIndexNode : public IndexNode {
         return GenResultDataSet(rows, dim, std::move(data));
     }
 
+    static bool
+    StaticHasRawData(const knowhere::BaseConfig&, const IndexVersion&) {
+        return true;
+    }
+
     bool
     HasRawData(const std::string&) const override {
         return true;
