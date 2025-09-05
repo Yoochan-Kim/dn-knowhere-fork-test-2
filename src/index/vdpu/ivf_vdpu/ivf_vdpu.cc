@@ -1,4 +1,4 @@
-#include "common/metric.h"
+#include <unordered_set>
 #include "faiss/IndexFlat.h"
 #include "faiss/impl/AuxIndexStructures.h"
 #include "faiss/index_io.h"
@@ -14,7 +14,7 @@
 #include "knowhere/index/index_factory.h"
 #include "knowhere/log.h"
 #include "knowhere/utils.h"
-#include <unordered_set>
+#include "index/vdpu/impl/vdpu_utils.h"
 
 namespace knowhere {
 
@@ -53,10 +53,9 @@ class IvfVdpuIndexNode : public IndexNode {
         
         const auto& ivf_cfg = dynamic_cast<const IvfVdpuConfig&>(*cfg);
         
-        auto metric = Str2FaissMetricType(ivf_cfg.metric_type.value());
+        auto metric = CheckVdpuMetric(ivf_cfg.metric_type.value());
         if (!metric.has_value()) {
-            LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << ivf_cfg.metric_type.value();
-            return Status::invalid_metric_type;
+            return metric.error();
         }
         
         auto dim = dataset->GetDim();

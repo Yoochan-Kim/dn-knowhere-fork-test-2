@@ -1,4 +1,3 @@
-#include "common/metric.h"
 #include "faiss/index_io.h"
 #include "faiss/vdpu/VdpuIndexHNSW.h"
 #include "faiss/cppcontrib/knowhere/impl/CountSizeIOWriter.h"
@@ -12,6 +11,7 @@
 #include "knowhere/index/index_factory.h"
 #include "knowhere/log.h"
 #include "knowhere/utils.h"
+#include "index/vdpu/impl/vdpu_utils.h"
 
 namespace knowhere {
 
@@ -26,10 +26,9 @@ class HnswVdpuIndexNode : public IndexNode {
     Train(const DataSetPtr dataset, std::shared_ptr<Config> cfg, bool) override {
         auto hnsw_cfg = dynamic_cast<const FaissVdpuHnswConfig&>(*cfg);
 
-        auto metric = Str2FaissMetricType(hnsw_cfg.metric_type.value());
+        auto metric = CheckVdpuMetric(hnsw_cfg.metric_type.value());
         if (!metric.has_value()) {
-            LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << hnsw_cfg.metric_type.value();
-            return Status::invalid_metric_type;
+            return metric.error();
         }
 
         std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> new_index;

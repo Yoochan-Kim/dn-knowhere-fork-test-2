@@ -1,4 +1,3 @@
-#include "common/metric.h"
 #include "faiss/impl/AuxIndexStructures.h"
 #include "faiss/index_io.h"
 #include "faiss/vdpu/VdpuIndexFlat.h"
@@ -10,6 +9,7 @@
 #include "knowhere/index/index_factory.h"
 #include "knowhere/log.h"
 #include "knowhere/utils.h"
+#include "index/vdpu/impl/vdpu_utils.h"
 
 namespace knowhere {
 
@@ -27,9 +27,8 @@ class FlatVdpuIndexNode : public IndexNode {
         const auto& f_cfg = dynamic_cast<const FlatVdpuConfig&>(*cfg);
         auto dim = dataset->GetDim();
 
-        auto metric = Str2FaissMetricType(f_cfg.metric_type.value());
+        auto metric = CheckVdpuMetric(f_cfg.metric_type.value());
         if (!metric.has_value()) {
-            LOG_KNOWHERE_ERROR_ << "unsupported metric type: " << f_cfg.metric_type.value();
             return metric.error();
         }
 
