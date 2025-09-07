@@ -59,7 +59,7 @@ std::vector<float> VdpuIndexStressTest::test_vectors;
 
 TEST_F(VdpuIndexStressTest, index_flat) {
     // Use vdpu_config for consistency with other tests
-    faiss:vdpu::VdpuIndexFlat index(DIMENSION, faiss::METRIC_L2, vdpu_config);
+    faiss::vdpu::VdpuIndexFlat index(DIMENSION, faiss::METRIC_L2, vdpu_config);
 
     std::cout << "Add Vectors " << NUM_VECTORS << std::endl;
     index.add(NUM_VECTORS, test_vectors.data());
