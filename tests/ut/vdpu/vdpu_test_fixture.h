@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "catch2/catch_test_macros.hpp"
+#include <catch2/catch_approx.hpp>
 #include "knowhere/binaryset.h"
 #include "knowhere/comp/index_param.h"
 #include "knowhere/comp/knowhere_config.h"
@@ -198,7 +199,6 @@ public:
             auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
             auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, query_ds_seed);
             auto vdpu_index = CreateIndex(index_type);
-
             REQUIRE(vdpu_index.has_value());
 
             auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
@@ -209,15 +209,30 @@ public:
             auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
             REQUIRE(train_status == knowhere::Status::success);
 
-            knowhere::BinarySet binset;
+            auto original_result = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
+            REQUIRE(original_result.has_value());
+            
+            auto original_ids = original_result.value()->GetIds();
+            auto original_distances = original_result.value()->GetDistance();
 
+            knowhere::BinarySet binset;
             auto serialize_status = vdpu_index.value().Serialize(binset);
             REQUIRE(serialize_status == knowhere::Status::success);
 
             vdpu_index = CreateIndex(index_type);
-
             auto deserialize_status = vdpu_index.value().Deserialize(binset, conf);
             REQUIRE(deserialize_status == knowhere::Status::success);
+
+            auto deserialized_result = vdpu_index.value().Search(query_ds_ptr, conf, knowhere::BitsetView());
+            REQUIRE(deserialized_result.has_value());
+            
+            auto deserialized_ids = deserialized_result.value()->GetIds();
+            auto deserialized_distances = deserialized_result.value()->GetDistance();
+
+            for (int i = 0; i < query_count * topk; ++i) {
+                REQUIRE(original_ids[i] == deserialized_ids[i]);
+                REQUIRE(deserialized_distances[i] == Catch::Approx(original_distances[i]));
+            }
         }
     }
 
