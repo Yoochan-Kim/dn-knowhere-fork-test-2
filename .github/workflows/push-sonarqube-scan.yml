@@ -22,16 +22,12 @@ env:
   USER_EMAIL: devops@dnotitia.com
   USER_NAME: devops-dn
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
-
 jobs:
   SonarQube:
     name: SonarQube Scan
     runs-on: dnknowhere-runner-ubuntu-24-04
     if: github.repository == 'dnload/dnknowhere' && (github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, 'Bump version') && contains(github.ref, 'dev'))
-    timeout-minutes: 20
+    timeout-minutes: 60
 
     steps:
       - name: Checkout code
