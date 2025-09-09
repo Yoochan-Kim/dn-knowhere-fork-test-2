@@ -54,7 +54,7 @@ def run_ctest(args):
     cwd = os.getcwd()
     build_path = os.path.join(cwd, 'build')
     os.chdir(build_path)
-    if args.tsan:
+    if args.tsan or args.coverage:
         result = subprocess.call('OMP_NUM_THREADS=1 ctest --output-on-failure --timeout 2500', shell=True)
     else:
         result = subprocess.call('ctest --output-on-failure', shell=True)
