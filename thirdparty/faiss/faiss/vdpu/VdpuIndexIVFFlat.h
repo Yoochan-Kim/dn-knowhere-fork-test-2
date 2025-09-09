@@ -94,7 +94,7 @@ struct VdpuInvertedListScanner : InvertedListScanner {
             size_t k,
             size_t& scan_cnt) const override;
 
-    virtual ~VdpuInvertedListScanner() {}
+    virtual ~VdpuInvertedListScanner() = default;
 };
 
 } // namespace faiss::vdpu

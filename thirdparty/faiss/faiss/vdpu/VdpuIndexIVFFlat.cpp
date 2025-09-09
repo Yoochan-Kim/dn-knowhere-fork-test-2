@@ -110,7 +110,7 @@ void VdpuIndexIVFFlat::search_preassigned(
             end_idx = query_count;
         }
 
-        search_threads.emplace_back([&, start_idx, end_idx, distances, labels]() {
+        search_threads.emplace_back([start_idx, end_idx, distances, labels, query_vectors, centroid_index, nprobe, k, this]() {
             for (std::size_t query_idx = start_idx; query_idx < end_idx; ++query_idx) {
                 const float* query_ptr = query_vectors + query_idx * d;
                 auto results = search_in_cluster(query_ptr, d, centroid_index + query_idx * nprobe, nprobe);
