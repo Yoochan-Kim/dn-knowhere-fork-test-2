@@ -96,14 +96,6 @@ class VdpuIndex : public BaseIndex {
             return;
         }
 
-        // Check dimension support
-        if (!is_dimension_supported()) {
-            std::cout << "[DEBUG][Warning] VDPU only supports " 
-                    << get_supported_dimensions_string() 
-                    << " dimensions, current dim: " << this->d << "\n";
-            return;
-        }
-
         // Check configuration validity
         if (!is_config_valid()) {
             std::cout
@@ -127,22 +119,31 @@ class VdpuIndex : public BaseIndex {
                     "Failed to get VDPU instance: " + std::string(e.what()));
         }
 
-        if (vdpu_) {
-            try {
-                vdpu_->setDimension(this->d);
-                vdpu_->setIsCosine(is_similarity_metric(this->metric_type));
-                std::cout
-                        << "[DEBUG] VDPU initialized successfully with dimension "
-                        << this->d << " and is cosine: " << std::boolalpha
-                        << is_similarity_metric(this->metric_type)
-                        << std::noboolalpha << "\n";
-            } catch (const std::exception& e) {
-                vdpu_ = nullptr;
-                FAISS_THROW_MSG(
-                        "Failed to set VDPU dimension: " +
-                        std::string(e.what()));
-            }
+        if (!is_vdpu_available()) {
+            return;
         }
+
+        // Check dimension support
+        if (!is_dimension_supported()) {
+            std::cout << "[DEBUG][Warning] VDPU only supports "
+                    << get_supported_dimensions_string()
+                    << " dimensions, current dim: " << this->d << "\n";
+            vdpu_ = nullptr;
+            return;
+        }
+
+        try {
+            vdpu_->setDimension(this->d);
+            vdpu_->setIsCosine(is_similarity_metric(this->metric_type));
+        } catch (const std::system_error& e) {
+            vdpu_ = nullptr;
+            FAISS_THROW_MSG(std::string(e.what()));
+        }
+        
+        std::cout << "[DEBUG] VDPU initialized successfully with dimension "
+                  << this->d << " and is cosine: " << std::boolalpha
+                  << is_similarity_metric(this->metric_type)
+                  << std::noboolalpha << "\n";
     }
 
     std::vector<size_t> check_available_fpga_cards() {
@@ -170,23 +171,18 @@ class VdpuIndex : public BaseIndex {
         return available_fpga;
     }
 
-    
-    // TODO(yoochan.kim): Modify this when the VDPU interface is updated to support engine-specific kSupportedVectorDimSize
     std::string get_supported_dimensions_string() const {
         std::string result;
-        for (const auto& dim : F210Config::kSupportedVectorDimSize) {
+        for (const auto& dim : vdpu_->getSupportedVectorDimensions()) {
             if (!result.empty()) result += ", ";
             result += std::to_string(dim);
         }
         return result;
     }
 
-    // TODO(yoochan.kim): Modify this when the VDPU interface is updated to support engine-specific kSupportedVectorDimSize
     bool is_dimension_supported() const {
-        return std::find(
-                       F210Config::kSupportedVectorDimSize.begin(),
-                       F210Config::kSupportedVectorDimSize.end(),
-                       this->d) != F210Config::kSupportedVectorDimSize.end();
+        const auto supported_dims = vdpu_->getSupportedVectorDimensions();
+        return std::find(supported_dims.begin(), supported_dims.end(), this->d) != supported_dims.end();
     }
 
     bool is_config_valid() const {
