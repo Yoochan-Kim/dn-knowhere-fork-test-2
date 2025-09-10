@@ -182,28 +182,49 @@ void VdpuIndexIVFFlat::reset() {
     // Reset VDPU state if needed
 }
 
+/**
+ * @brief Add all vectors from inverted lists to VDPU memory in ID-sorted order.
+ *
+ * Collects vectors from all inverted lists, sorts them by vector ID (0,1,2,...),
+ * and uploads to VDPU memory in a single batch operation for optimal performance.
+ */
 void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem() {
     if (!vdpu_ || !invlists) {
         FAISS_THROW_MSG("VDPU or invlists not initialized");
     }
-    
-    // Note(yoochan.kim): Collect all vectors into single array for atomicity and minimal VDPU call overhead
-    std::vector<float> all_vectors;
-    all_vectors.resize(ntotal * d);
-    
-    std::size_t offset = 0;
+
+    // Note(yoochan.kim): Collect ID-vector pairs for sorting by ID before VDPU upload
+    std::vector<std::pair<idx_t, const float*>> id_vector_pairs;
+    id_vector_pairs.resize(ntotal);
+
+    std::size_t idx = 0;
     for (std::size_t list_id = 0; list_id < nlist; ++list_id) {
-        if (std::size_t list_size = invlists->list_size(list_id); list_size > 0) {
-            const uint8_t* codes = invlists->get_codes(list_id);
-            if (!codes) {
-                FAISS_THROW_MSG("Invalid codes pointer");
+        if (const auto list_size = invlists->list_size(list_id); list_size > 0) {
+            const auto* codes = invlists->get_codes(list_id);
+            const auto* ids = invlists->get_ids(list_id);
+            if (!codes || !ids) {
+                FAISS_THROW_MSG("Invalid codes or ids pointer");
             }
+
             const auto* vectors = reinterpret_cast<const float*>(codes);
-            std::copy(vectors, vectors + list_size * d, all_vectors.data() + offset);
-            offset += list_size * d;
+            for (std::size_t i = 0; i < list_size; ++i) {
+                id_vector_pairs[idx++] = {ids[i], vectors + i * d};
+            }
         }
     }
-    
+
+    std::sort(id_vector_pairs.begin(), id_vector_pairs.end());
+
+    // Note(yoochan.kim): Copy vectors in ID-sorted order for atomicity and minimal VDPU call overhead
+    std::vector<float> all_vectors;
+    all_vectors.resize(ntotal * d);
+    std::size_t offset = 0;
+    for (const auto& [id, vector_ptr] : id_vector_pairs) {
+        // TODO(yoochan.kim): Consider moving data into vdpu and deleting it from host memory
+        std::copy(vector_ptr, vector_ptr + d, all_vectors.data() + offset);
+        offset += d;
+    }
+
     if (!all_vectors.empty()) {
         add_vectors_to_vdpu_mem(ntotal, all_vectors.data(), 0);
     }

@@ -1184,9 +1184,6 @@ Index* read_index(IOReader* f, int io_flags) {
         vdpu::VdpuIndexIVFFlat* ivfl_vdpu = new vdpu::VdpuIndexIVFFlat();
         read_ivf_header(ivfl_vdpu, f);
         ivfl_vdpu->code_size = ivfl_vdpu->d * sizeof(float);
-        if (ivfl_vdpu->is_cosine) {
-            io_flags |= IO_FLAG_WITH_NORM;
-        }
         read_InvertedLists(ivfl_vdpu, f, io_flags);
         
         READ1(ivfl_vdpu->vdpu_config.log_idset);
