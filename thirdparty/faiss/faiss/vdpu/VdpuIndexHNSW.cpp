@@ -21,7 +21,7 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         int M,
         MetricType metric,
         VdpuConfig config)
-        : VdpuIndex<IndexHNSW>(config, new IndexFlat(d, metric), M) {
+        : VdpuIndex<IndexHNSW>(std::move(config), new IndexFlat(d, metric), M) {
     own_fields = true; // We own the storage
 }
 

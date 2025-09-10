@@ -13,8 +13,8 @@ namespace faiss::vdpu {
 VdpuIndexFlat::VdpuIndexFlat(
         idx_t dimension,
         MetricType metric,
-        VdpuConfig vdpu_config)
-        : vdpu::VdpuIndex<Index>(vdpu_config, dimension, metric) {}
+        VdpuConfig config)
+        : vdpu::VdpuIndex<Index>(std::move(config), dimension, metric) {}
 
 void VdpuIndexFlat::add(idx_t num_vectors, const float* vectors_ptr) {
     vectors.insert(vectors.end(), vectors_ptr, vectors_ptr + num_vectors * d);

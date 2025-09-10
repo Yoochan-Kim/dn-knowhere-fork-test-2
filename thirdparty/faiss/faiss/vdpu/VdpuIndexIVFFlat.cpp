@@ -27,7 +27,7 @@ VdpuIndexIVFFlat::VdpuIndexIVFFlat(
         std::size_t nlist,
         MetricType metric,
         VdpuConfig config)
-        : VdpuIndex<IndexIVFFlat>(config, quantizer, d, nlist, metric) {
+        : VdpuIndex<IndexIVFFlat>(std::move(config), quantizer, d, nlist, metric) {
     // VDPU initialization is handled by the base class
 }
 
