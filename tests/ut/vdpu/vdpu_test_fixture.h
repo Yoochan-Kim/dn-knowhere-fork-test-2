@@ -43,10 +43,12 @@ private:
 public:
     using JsonConfigFn = const std::function<void(knowhere::Json&)>&;
     
-    const int32_t query_count = 10;
-    const int32_t add_count = 100;
-    const int32_t topk = 5;
-    const bool vdpu_sw_reset = false;
+    inline static constexpr int query_count = 100;
+    inline static constexpr int add_count = 100;
+    inline static constexpr int topk = 10;
+    inline static constexpr bool vdpu_sw_reset = false;
+    inline static constexpr int train_ds_seed = 42;
+    inline static constexpr int query_ds_seed = 123;
 
     VdpuTestFixture() = default;
     
@@ -84,7 +86,7 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("Training with different configurations") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
             auto vdpu_index = CreateIndex(index_type);
             
             REQUIRE(vdpu_index.has_value());
@@ -110,8 +112,8 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("Adding vectors to existing index") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
-            auto add_ds_ptr = GenVdpuDataSet(add_count, dimension, 123);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+            auto add_ds_ptr = GenVdpuDataSet(add_count, dimension, query_ds_seed);
 
             auto vdpu_index = CreateIndex(index_type);
             REQUIRE(vdpu_index.has_value());
@@ -140,8 +142,8 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("Search") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
-            auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, 123);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+            auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, query_ds_seed);
 
             auto vdpu_index = CreateIndex(index_type);
             REQUIRE(vdpu_index.has_value());
@@ -173,7 +175,7 @@ public:
             auto fp32_index = CreateIndex(index_type);
             REQUIRE(fp32_index.has_value());
 
-            auto train_ds = GenVdpuDataSet(total_count, dimension, 42);
+            auto train_ds = GenVdpuDataSet(total_count, dimension, train_ds_seed);
             auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
             if (customize_config) {
                 customize_config(conf);
@@ -193,8 +195,8 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("Serializing and deserializing an index") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
-            auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, 123);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+            auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, query_ds_seed);
             auto vdpu_index = CreateIndex(index_type);
 
             REQUIRE(vdpu_index.has_value());
@@ -227,7 +229,7 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("GetVectorByIds") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
 
             auto vdpu_index = CreateIndex(index_type);
             REQUIRE(vdpu_index.has_value());
@@ -240,7 +242,7 @@ public:
             auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
             REQUIRE(train_status == knowhere::Status::success);
 
-            std::vector<int64_t> ids = {0, 1, 2, 3, 4};
+            constexpr std::array<int64_t, 5> ids = {0, 1, 2, 3, 4};
             auto ids_ds = knowhere::GenIdsDataSet(ids.size(), ids.data());
             
             auto result = vdpu_index.value().GetVectorByIds(ids_ds);
@@ -258,7 +260,7 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("GetIndexMeta") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
 
             auto vdpu_index = CreateIndex(index_type);
             REQUIRE(vdpu_index.has_value());
@@ -293,8 +295,8 @@ public:
 
         CAPTURE(index_type, distance_type, dimension, total_count);
         SECTION("Recall Test") {
-            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, 42);
-            auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, 123);
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+            auto query_ds_ptr = GenVdpuDataSet(query_count, dimension, query_ds_seed);
 
             auto vdpu_index = CreateIndex(index_type);
             REQUIRE(vdpu_index.has_value());
