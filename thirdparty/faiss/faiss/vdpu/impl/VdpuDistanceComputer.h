@@ -28,7 +28,7 @@ using idx_t = faiss::idx_t;
 struct VdpuDistanceComputer : DistanceComputer {
     const Index* index;
     ::vdpu::IVDPU* vdpu; // non-owning pointer
-    const float* query;  // query vector pointer
+    const float* query = nullptr;  // query vector pointer
 
     std::vector<float> query_buffer_;
     std::vector<float> vector_buffer_;
@@ -45,7 +45,7 @@ struct VdpuDistanceComputer : DistanceComputer {
     float calculate_vdpu_distance(
             const std::vector<float>& query_vec,
             const std::vector<std::size_t>& indices,
-            FallbackFunc fallback_func);
+            FallbackFunc fallback_func) const;
 
     std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
             const std::vector<float>& query_vec,
@@ -66,7 +66,7 @@ struct VdpuDistanceComputer : DistanceComputer {
             const float* vec1,
             const float* vec2,
             const size_t& dimension,
-            const bool& is_similarity_metric);
+            const bool& is_similarity_metric) const;
 };
 
 } // namespace faiss::vdpu

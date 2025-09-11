@@ -24,7 +24,7 @@ namespace faiss::vdpu {
 VdpuDistanceComputer::VdpuDistanceComputer(
         const Index* index,
         ::vdpu::IVDPU* vdpu)
-        : index(index), vdpu(vdpu), query(nullptr) {
+        : index(index), vdpu(vdpu) {
     query_buffer_.resize(index->d);
     vector_buffer_.resize(index->d);
 }
@@ -40,11 +40,11 @@ template <typename FallbackFunc>
 float VdpuDistanceComputer::calculate_vdpu_distance(
         const std::vector<float>& query_vec,
         const std::vector<size_t>& indices,
-        FallbackFunc fallback_func) {
+        FallbackFunc fallback_func) const {
     std::vector<std::pair<size_t, float>> results;
     try {
         results = vdpu->calculate_distance(query_vec, indices);
-    } catch (const std::exception& e) {
+    } catch (const std::system_error& e) {
         std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
                   << e.what() << ", falling back to CPU calculation\n";
         return fallback_func();
@@ -140,7 +140,7 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
     std::vector<std::pair<std::size_t, float>> results;
     try {
         results = vdpu->calculate_distance(query_vec, indices);
-    } catch (const std::exception& e) {
+    } catch (const std::system_error& e) {
         std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
                   << e.what() << ", falling back to CPU calculation\n";
         return calculate_distance_fallback(query_vec, indices);
@@ -173,8 +173,8 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
 std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance(
                 const std::vector<float>& query_vec,
-                const std::size_t& index) {
-    std::vector<std::size_t> indices{index};
+                const std::size_t& target_index) {
+    std::vector<std::size_t> indices{target_index};
     return calculate_distance(query_vec, indices);
 }
 
@@ -182,7 +182,7 @@ float VdpuDistanceComputer::calculate_distance_faiss(
         const float* vec1,
         const float* vec2,
         const size_t& dimension,
-        const bool& is_similarity_metric) {
+        const bool& is_similarity_metric) const {
     // NOTE: cosine distance is only calculated for normalized vectors
     return is_similarity_metric ? 1 - fvec_inner_product(vec1, vec2, dimension)
                                 : fvec_L2sqr(vec1, vec2, dimension);

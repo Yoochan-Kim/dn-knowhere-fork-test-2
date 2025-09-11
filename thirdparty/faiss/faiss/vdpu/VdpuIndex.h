@@ -40,13 +40,12 @@ class VdpuIndex : public BaseIndex {
    public:
     static constexpr std::size_t kMaxThread = 4;
 
-    VdpuIndex() : BaseIndex(), vdpu_config(), vdpu_(nullptr) {}
+    VdpuIndex() : BaseIndex(), vdpu_config() {}
 
     template <typename... Args>
     explicit VdpuIndex(VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config(std::move(config)),
-              vdpu_(nullptr) {
+              vdpu_config(std::move(config)) {
         init_vdpu();
     }
 

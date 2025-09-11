@@ -28,12 +28,13 @@ TEST_F(VdpuIndexTest, VdpuInitialization) {
 
 TEST_F(VdpuIndexTest, DimensionSupport) {
     std::vector<int> supported_dims = {256, 512, 768, 1024};
-    for (int dim : supported_dims) {
-        EXPECT_NO_THROW({
+
+    EXPECT_NO_THROW({
+        for (int dim : supported_dims) {
             faiss::vdpu::VdpuIndex<faiss::IndexFlat> test_index(
                     vdpu_config, dim);
-        });
-    }
+        }
+    });
 }
 
 TEST_F(VdpuIndexTest, VdpuConfiguration) {

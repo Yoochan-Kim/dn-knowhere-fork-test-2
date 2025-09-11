@@ -83,15 +83,15 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
 
     float calculateRecall(
             const std::vector<faiss::idx_t>& test_labels,
-            const std::vector<faiss::idx_t>& ground_truth_labels,
-            size_t k) {
+            const std::vector<faiss::idx_t>& current_ground_truth_labels,
+            size_t k) const {
         if (k == 0)
             return 0.0f;
 
         std::set<faiss::idx_t> test_set(
                 test_labels.begin(), test_labels.begin() + k);
         std::set<faiss::idx_t> gt_set(
-                ground_truth_labels.begin(), ground_truth_labels.begin() + k);
+                current_ground_truth_labels.begin(), current_ground_truth_labels.begin() + k);
 
         size_t intersection_count = 0;
         for (const auto& label : test_set) {
@@ -100,7 +100,7 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
             }
         }
 
-        return static_cast<float>(intersection_count) / k;
+        return static_cast<float>(intersection_count) / static_cast<float>(k);
     }
 
     std::unique_ptr<faiss::vdpu::VdpuIndexIVFFlat> index;

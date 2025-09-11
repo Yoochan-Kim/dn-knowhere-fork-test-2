@@ -59,16 +59,16 @@ void VdpuIndexIVFFlat::search(
             std::min(nlist, ivf_params ? ivf_params->nprobe : this->nprobe);
     FAISS_THROW_IF_NOT(nprobe > 0);
 
-    std::unique_ptr<idx_t[]> centroid_index(new idx_t[query_count * nprobe]);
-    std::unique_ptr<float[]> centroid_distances(new float[query_count * nprobe]);
+    std::vector<idx_t> centroid_index(query_count * nprobe);
+    std::vector<float> centroid_distances(query_count * nprobe);
 
     // Step 1: find nearest clusters (use VDPU index for VDPU acceleration)
     quantizer->search(
             query_count,
             query_vectors,
             nprobe,
-            centroid_distances.get(),
-            centroid_index.get(),
+            centroid_distances.data(),
+            centroid_index.data(),
             ivf_params ? ivf_params->quantizer_params : nullptr);
 
     // Step 2: Fine search within selected clusters
@@ -77,8 +77,8 @@ void VdpuIndexIVFFlat::search(
             query_count,
             query_vectors,
             k,
-            centroid_index.get(),
-            centroid_distances.get(),
+            centroid_index.data(),
+            centroid_distances.data(),
             distances,
             labels,
             false,

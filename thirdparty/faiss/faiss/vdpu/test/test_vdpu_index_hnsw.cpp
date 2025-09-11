@@ -96,6 +96,7 @@ class VdpuIndexHnswSearchRecallTest
             std::cout << "Ground truth recall: " << ground_truth_recall
                       << std::endl;
             initialized = true;
+            use_cosine = params.use_cosine;
         }
     }
 
@@ -123,10 +124,10 @@ class VdpuIndexHnswSearchRecallTest
             const float* query_data,
             std::vector<faiss::idx_t>& gt_labels,
             std::vector<float>& gt_distances,
-            bool use_cosine) {
+            bool use_cosine_) const {
         // Select appropriate ground truth index based on metric
         std::unique_ptr<faiss::Index> ground_truth_index;
-        if (use_cosine) {
+        if (use_cosine_) {
             ground_truth_index = std::make_unique<faiss::IndexFlatIP>(DIMENSION);
         } else {
             ground_truth_index = std::make_unique<faiss::IndexFlatL2>(DIMENSION);
@@ -159,7 +160,7 @@ class VdpuIndexHnswSearchRecallTest
             const float* query_data,
             std::vector<faiss::idx_t>& test_labels,
             std::vector<float>& test_distances,
-            const faiss::vdpu::SearchParametersHnswVdpu& params) {
+            const faiss::vdpu::SearchParametersHnswVdpu& params) const {
         test_labels.resize(K * num_queries_param);
         test_distances.resize(K * num_queries_param);
 
@@ -175,20 +176,20 @@ class VdpuIndexHnswSearchRecallTest
     /**
      * Helper function to calculate recall rate
      * @param test_labels test result labels
-     * @param ground_truth_labels ground truth labels
+     * @param ground_truth ground truth labels
      * @param k number of neighbors to search
      * @return recall rate (0.0 ~ 1.0)
      */
     float calculateRecall(
             const std::vector<faiss::idx_t>& test_labels,
-            const std::vector<faiss::idx_t>& ground_truth_labels,
-            size_t k) {
+            const std::vector<faiss::idx_t>& current_ground_truth_labels,
+            size_t k) const {
         if (k == 0) return 0.0f;
         
         std::set<faiss::idx_t> test_set(
                 test_labels.begin(), test_labels.begin() + k);
         std::set<faiss::idx_t> gt_set(
-                ground_truth_labels.begin(), ground_truth_labels.begin() + k);
+                current_ground_truth_labels.begin(), current_ground_truth_labels.begin() + k);
 
         size_t intersection_count = 0;
         for (const auto& label : test_set) {
@@ -197,7 +198,7 @@ class VdpuIndexHnswSearchRecallTest
             }
         }
 
-        return static_cast<float>(intersection_count) / k;
+        return static_cast<float>(intersection_count) / static_cast<float>(k);
     }
 
     // use all test fixtures as static variables to avoid reinitialization

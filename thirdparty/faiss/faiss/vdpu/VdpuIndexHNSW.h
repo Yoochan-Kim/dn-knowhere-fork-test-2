@@ -55,29 +55,29 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
 
     size_t find_nearest_index_greedy(
             const std::vector<float>& query_vector,
-            const size_t search_level,
+            const int search_level,
             const size_t search_start_index) const;
 
     std::priority_queue<std::pair<float, size_t>> search_layer(
             const std::vector<float>& query_vector,
-            const size_t search_level,
+            const int search_level,
             std::queue<size_t>& candidates,
             const VdpuIndexParameters& params) const;
 
     std::vector<size_t> get_neighbors_index(
             const size_t node_id,
-            const size_t search_level) const;
+            const int search_level) const;
 
     std::vector<size_t> get_index_of_neighbors(
             const size_t node_id,
-            const size_t search_level,
+            const int search_level,
             std::vector<bool>& is_calculated,
             const VdpuIndexParameters& params,
             float& accumulated_alpha) const;
 
     std::vector<size_t> get_index_of_neighbors_from_all_candidates(
             std::queue<size_t>& candidates,
-            const size_t search_level,
+            const int search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
             const VdpuIndexParameters& params,
@@ -85,7 +85,7 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
 
     std::vector<size_t> get_index_of_next_hop_neighbors(
             const std::vector<size_t>& vdpu_calculate_index,
-            const size_t search_level,
+            const int search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
             const size_t last_hop_start_index,
@@ -94,7 +94,7 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
 
     std::vector<size_t> get_minimum_index_of_neighbors_from_all_candidates(
             std::queue<size_t>& candidates,
-            const size_t search_level,
+            const int search_level,
             std::vector<bool>& is_calculated,
             std::vector<bool>& is_visited,
             const VdpuIndexParameters& params,
