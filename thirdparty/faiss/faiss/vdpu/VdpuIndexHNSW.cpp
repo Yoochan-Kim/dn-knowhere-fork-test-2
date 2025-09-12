@@ -99,13 +99,12 @@ void VdpuIndexHNSW::reset() {
 }
 
 // search 3 (formal HNSW::search)
-std::vector<std::pair<float, size_t>> VdpuIndexHNSW::
+std::vector<std::pair<size_t, float>> VdpuIndexHNSW::
         hnsw_search_single_query(
                 const std::vector<float>& query_vector,
                 const VdpuIndexParameters& params) const {
     if (hnsw.entry_point == -1) {
-        std::cout << "entry_point가 -1\n";
-        std::vector<std::pair<float, size_t>> dummy;
+        std::vector<std::pair<size_t, float>> dummy;
         return dummy;
     }
 
@@ -141,14 +140,23 @@ std::vector<std::pair<float, size_t>> VdpuIndexHNSW::
             }
         }
     }
-    std::vector<std::pair<float, size_t>> result;
-    while (!search_layer_result.empty()) {
-        const auto [index, distance] = search_layer_result.top();
-        result.emplace_back(index, distance);
+    const size_t total_elements = search_layer_result.size();
+    const size_t keep_count = std::min(total_elements, params.k);
+    const size_t skip_count = total_elements - keep_count;
+
+    // Note(yoochan): Skip top results with larger distances
+    for (size_t i = 0; i < skip_count; ++i) {
         search_layer_result.pop();
     }
-    std::reverse(result.begin(), result.end());
-    result.resize(std::min(result.size(), params.k));
+
+    std::vector<std::pair<size_t, float>> result(keep_count);
+
+    for (size_t i = keep_count; i > 0; --i) {
+        const auto [distance, index] = search_layer_result.top();
+        result[i-1] = {index, distance};
+        search_layer_result.pop();
+    }
+
     return result;
 }
 

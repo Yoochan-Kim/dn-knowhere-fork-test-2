@@ -219,8 +219,8 @@ class VdpuIndex : public BaseIndex {
                     {
                         std::lock_guard lock(result_write_mutex);
                         for (std::size_t k = 0; k < result.size(); ++k) {
-                            distances_ptr[j * params.k + k] = result[k].first;
-                            labels_ptr[j * params.k + k] = result[k].second;
+                            distances_ptr[j * params.k + k] = result[k].second;
+                            labels_ptr[j * params.k + k] = result[k].first;
                         }
                     }
                 }

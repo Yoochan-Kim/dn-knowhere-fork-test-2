@@ -135,25 +135,40 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
     if (indices.empty()) {
         std::cout
                 << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
+        return {};
     }
 
-    std::vector<std::pair<std::size_t, float>> results;
-    try {
-        results = vdpu->calculate_distance(query_vec, indices);
-    } catch (const std::system_error& e) {
-        std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
-                  << e.what() << ", falling back to CPU calculation\n";
-        return calculate_distance_fallback(query_vec, indices);
+    std::vector<std::pair<std::size_t, float>> all_results;
+    all_results.resize(std::min(kMaxVDPUSortSize, indices.size()));
+    std::size_t result_count = 0;
+    
+    for (std::size_t start_idx = 0; start_idx < indices.size(); start_idx += kBatchSize) {
+        const std::size_t end_idx = std::min(start_idx + kBatchSize, indices.size());
+        const std::vector<std::size_t> batch_indices(indices.begin() + start_idx, indices.begin() + end_idx);
+        
+        std::vector<std::pair<std::size_t, float>> results;
+        try {
+            results = vdpu->calculate_distance(query_vec, batch_indices);
+            if (results.empty()) {
+                throw std::system_error(std::make_error_code(std::errc::io_error), "VDPU returned empty result");
+            }
+        } catch (const std::system_error& e) {
+            std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
+                      << e.what() << ", falling back to CPU calculation\n";
+            results = calculate_distance_fallback(query_vec, batch_indices);
+        }
+        
+        std::copy(results.begin(), results.end(), all_results.begin() + result_count);
+        result_count += results.size();
     }
+    
+    // NOTE(yoochan.kim): idset(indices) has duplicated ids, so result_count can be less than indices.size()
+    all_results.resize(result_count);
 
-    if (!results.empty()) {
-        return results;
-    } else {
-        std::cout
-                << "[DEBUG][Warning] VDPU distance calculation returned empty results, "
-                << "falling back to CPU calculation\n";
-        return calculate_distance_fallback(query_vec, indices);
-    }
+    std::sort(all_results.begin(), all_results.end(), 
+              [](const auto& a, const auto& b) { return a.second < b.second; });
+
+    return all_results;
 }
 
 std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::

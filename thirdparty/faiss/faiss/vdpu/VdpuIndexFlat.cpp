@@ -58,51 +58,23 @@ void VdpuIndexFlat::reconstruct(idx_t key, float* recons) const {
     std::copy(vector_data, vector_data + d, recons);
 }
 
-std::vector<std::pair<float, size_t>> VdpuIndexFlat::search_single_query(
+std::vector<std::pair<size_t, float>> VdpuIndexFlat::search_single_query(
         const std::vector<float>& query_vector,
         const VdpuIndexParameters& params) const {
 
-    std::priority_queue<
-            std::pair<float, size_t>,
-            std::vector<std::pair<float, size_t>>>
-            result_queue;
-
-    for (auto start_idx = 0; start_idx < ntotal; start_idx += kChunkSize) {
-        auto end_idx = std::min(start_idx + kChunkSize, (std::size_t)ntotal);
-        auto indices = std::vector<std::size_t>(end_idx - start_idx);
-        std::iota(indices.begin(), indices.end(), start_idx);
-
-        std::vector<std::pair<std::size_t, float>> results =
-                vdpu_distance_computer->calculate_distance(
-                        query_vector, indices);
-
-        for (const auto& [index, distance] : results) {
-            if (params.sel && !params.sel->is_member(index)) {
-                continue;
-            }
-
-            result_queue.push(std::make_pair(distance, index));
-
-            if (result_queue.size() > params.k) {
-                result_queue.pop();
-            }
-
-            // Note(yoochan.kim): Early termination since calculate_distance returns sorted results
-            if (result_queue.size() == params.k &&
-                distance >= result_queue.top().first) {
-                break;
-            }
+    std::vector<std::size_t> candidates_index;
+    for (std::size_t i = 0; i < ntotal; ++i) {
+        if (!params.sel || params.sel->is_member(i)) {
+            candidates_index.push_back(i);
         }
     }
 
-    std::vector<std::pair<float, size_t>> result;
-    result.reserve(result_queue.size());
-    while (!result_queue.empty()) {
-        result.push_back(result_queue.top());
-        result_queue.pop();
-    }
-    // Note(yoochan.kim): Reverse to get results in ascending order of distance
-    std::reverse(result.begin(), result.end());
+    auto distance_results =
+            vdpu_distance_computer->calculate_distance(query_vector, candidates_index);
+
+    const std::size_t result_count = std::min(distance_results.size(), params.k);
+    std::vector<std::pair<size_t, float>> result(result_count);
+    std::copy_n(distance_results.begin(), result_count, result.begin());
 
     return result;
 }

@@ -32,9 +32,7 @@ class VdpuIndexFlat : public VdpuIndex<Index> {
     void reconstruct(idx_t key, float* recons) const override;
 
    private:
-    static constexpr std::size_t kChunkSize = 1000; // NOTE: temporary implementation
-
-    std::vector<std::pair<float, size_t>> search_single_query(
+    std::vector<std::pair<size_t, float>> search_single_query(
             const std::vector<float>& query_vector,
             const VdpuIndexParameters& params) const;
 };

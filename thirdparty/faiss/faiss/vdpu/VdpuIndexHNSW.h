@@ -49,7 +49,7 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
 
     void reset() override;
 
-    std::vector<std::pair<float, size_t>> hnsw_search_single_query(
+    std::vector<std::pair<size_t, float>> hnsw_search_single_query(
             const std::vector<float>& query_vector,
             const VdpuIndexParameters& params) const;
 

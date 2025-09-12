@@ -318,3 +318,20 @@ TEST_F(VdpuDistanceComputerTestL2, FallbackMethodsTest) {
 TEST_F(VdpuDistanceComputerTestCosine, FallbackMethodsTest) {
     FallbackMethodsTest(this);
 }
+
+template <bool USE_COSINE_DISTANCE>
+void EmptyIndicesTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
+    std::vector<float> query_vector(test->dimension);
+    test->index->storage->reconstruct(0, query_vector.data());
+    
+    std::vector<size_t> empty_indices;
+    auto results = test->dist_computer->calculate_distance(query_vector, empty_indices);
+    EXPECT_TRUE(results.empty());
+}
+
+TEST_F(VdpuDistanceComputerTestL2, EmptyIndicesTest) {
+    EmptyIndicesTest(this);
+}
+TEST_F(VdpuDistanceComputerTestCosine, EmptyIndicesTest) {
+    EmptyIndicesTest(this);
+}
