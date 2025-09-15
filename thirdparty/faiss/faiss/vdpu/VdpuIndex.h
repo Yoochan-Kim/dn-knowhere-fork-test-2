@@ -197,30 +197,41 @@ class VdpuIndex : public BaseIndex {
             idx_t* labels_ptr,
             const VdpuIndexParameters& params,
             SearchFunction search_function) const {
+        static_assert(std::is_invocable_r_v<
+            std::vector<std::pair<std::size_t, float>>,
+            SearchFunction,
+            const std::vector<float>&,
+            const VdpuIndexParameters&,
+            std::size_t
+        >, "SearchFunction must have signature: std::vector<std::pair<std::size_t, float>>(const std::vector<float>&, const VdpuIndexParameters&, std::size_t)");
         std::vector<std::thread> search_threads;
         std::mutex result_write_mutex;
 
 
         std::size_t query_size_per_thread = num_queries / kMaxThread;
 
-        for (std::size_t i = 0; i < kMaxThread; ++i) {
-            std::size_t start_idx = i * query_size_per_thread;
-            std::size_t end_idx = start_idx + query_size_per_thread;
-            if (i == kMaxThread - 1) {
-                end_idx = num_queries;
+        for (std::size_t thread_idx = 0; thread_idx < kMaxThread; ++thread_idx) {
+            std::size_t start_query_idx = thread_idx * query_size_per_thread;
+            std::size_t end_query_idx = start_query_idx + query_size_per_thread;
+            if (thread_idx == kMaxThread - 1) {
+                end_query_idx = num_queries;
             }
 
-            search_threads.emplace_back([this, &query_vectors, &search_function, &params, &result_write_mutex, &distances_ptr, &labels_ptr, start_idx, end_idx]() {
-                for (std::size_t j = start_idx; j < end_idx; ++j) {
+            search_threads.emplace_back([this, &query_vectors, &search_function, &params, &result_write_mutex, &distances_ptr, &labels_ptr, start_query_idx, end_query_idx]() {
+                for (std::size_t query_idx = start_query_idx; query_idx < end_query_idx; ++query_idx) {
                     std::vector<float> query_vector(
-                            query_vectors + j * this->d,
-                            query_vectors + (j + 1) * this->d);
-                    auto result = search_function(query_vector, params);
+                            query_vectors + query_idx * this->d,
+                            query_vectors + (query_idx + 1) * this->d);
+                    auto result = search_function(query_vector, params, query_idx);
                     {
                         std::lock_guard lock(result_write_mutex);
-                        for (std::size_t k = 0; k < result.size(); ++k) {
-                            distances_ptr[j * params.k + k] = result[k].second;
-                            labels_ptr[j * params.k + k] = result[k].first;
+                        for (std::size_t result_idx = 0; result_idx < result.size(); ++result_idx) {
+                            distances_ptr[query_idx * params.k + result_idx] = result[result_idx].second;
+                            
+                            // Note(yoochan.kim): Implicit conversion from size_t to idx_t occurs here.
+                            // VDPU returns size_t type IDs (labels), but faiss requires idx_t (int64_t) as label type.
+                            // This conversion is currently unavoidable but requires discussion for future alignment.
+                            labels_ptr[query_idx * params.k + result_idx] = result[result_idx].first;
                         }
                     }
                 }

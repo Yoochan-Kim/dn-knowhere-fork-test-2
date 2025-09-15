@@ -36,7 +36,7 @@ void VdpuIndexFlat::search(
             distances_ptr,
             labels_ptr,
             vdpu_params,
-            [this](const std::vector<float>& query_vector, const VdpuIndexParameters& vdpu_params_in) {
+            [this](const std::vector<float>& query_vector, const VdpuIndexParameters& vdpu_params_in, std::size_t) {
                 return search_single_query(query_vector, vdpu_params_in);
             });
 }

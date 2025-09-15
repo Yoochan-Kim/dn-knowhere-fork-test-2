@@ -81,7 +81,7 @@ void VdpuIndexHNSW::search(
             labels,
             vdpu_params,
             [this](const std::vector<float>& query_vector,
-                   const VdpuIndexParameters& vdpu_params_in) {
+                   const VdpuIndexParameters& vdpu_params_in, std::size_t) {
                 return hnsw_search_single_query(query_vector, vdpu_params_in);
             });
 }

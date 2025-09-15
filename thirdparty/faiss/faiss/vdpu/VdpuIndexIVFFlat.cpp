@@ -59,7 +59,7 @@ void VdpuIndexIVFFlat::search(
             std::min(nlist, ivf_params ? ivf_params->nprobe : this->nprobe);
     FAISS_THROW_IF_NOT(nprobe > 0);
 
-    std::vector<idx_t> centroid_index(query_count * nprobe);
+    std::vector<idx_t> centroid_indices(query_count * nprobe);
     std::vector<float> centroid_distances(query_count * nprobe);
 
     // Step 1: find nearest clusters (use VDPU index for VDPU acceleration)
@@ -68,7 +68,7 @@ void VdpuIndexIVFFlat::search(
             query_vectors,
             nprobe,
             centroid_distances.data(),
-            centroid_index.data(),
+            centroid_indices.data(),
             ivf_params ? ivf_params->quantizer_params : nullptr);
 
     // Step 2: Fine search within selected clusters
@@ -77,7 +77,7 @@ void VdpuIndexIVFFlat::search(
             query_count,
             query_vectors,
             k,
-            centroid_index.data(),
+            centroid_indices.data(),
             centroid_distances.data(),
             distances,
             labels,
@@ -89,7 +89,7 @@ void VdpuIndexIVFFlat::search_preassigned(
         idx_t query_count,
         const float* query_vectors,
         idx_t k,
-        const idx_t* centroid_index,
+        const idx_t* centroid_indices,
         const float* centroid_distances,
         float* distances,
         idx_t* labels,
@@ -99,48 +99,27 @@ void VdpuIndexIVFFlat::search_preassigned(
     
     const std::size_t nprobe = std::min(nlist, params->nprobe);
 
-    std::size_t query_size_per_thread = query_count / kMaxThread;
-    std::vector<std::thread> search_threads;
-    search_threads.reserve(kMaxThread);
-    
-    for (std::size_t i = 0; i < kMaxThread; ++i) {
-        std::size_t start_idx = i * query_size_per_thread;
-        std::size_t end_idx = start_idx + query_size_per_thread;
-        if (i == kMaxThread - 1) {
-            end_idx = query_count;
-        }
+    VdpuIndexParameters vdpu_params;
+    vdpu_params.k = k;
+    vdpu_params.sel = params ? params->sel : nullptr;
 
-        search_threads.emplace_back([start_idx, end_idx, distances, labels, query_vectors, centroid_index, nprobe, k, this]() {
-            for (std::size_t query_idx = start_idx; query_idx < end_idx; ++query_idx) {
-                const float* query_ptr = query_vectors + query_idx * d;
-                auto results = search_in_cluster(query_ptr, d, centroid_index + query_idx * nprobe, nprobe);
-                
-                // Write results directly to output arrays
-                std::size_t result_count = std::min(results.size(), static_cast<std::size_t>(k));
-                std::size_t output_offset = query_idx * k;
-                
-                // Fill with actual results
-                for (std::size_t result_idx = 0; result_idx < result_count; ++result_idx) {
-                    distances[output_offset + result_idx] = results[result_idx].second;
-                    labels[output_offset + result_idx] = results[result_idx].first;
-                }
-            }
-        });
-    }
-
-    // Wait for all threads to complete
-    for (auto& thread : search_threads) {
-        if (thread.joinable()) {
-            thread.join();
-        }
-    }
+    search_thread_dispatcher(
+            query_count,
+            query_vectors,
+            distances,
+            labels,
+            vdpu_params,
+            [this, &centroid_indices, nprobe, k](const std::vector<float>& query_vector, const VdpuIndexParameters& vdpu_params_in, std::size_t query_idx) {
+                return search_in_cluster(query_vector.data(), query_vector.size(), centroid_indices + query_idx * nprobe, nprobe, k);
+            });
 }
 
 std::vector<std::pair<std::size_t, float>> VdpuIndexIVFFlat::search_in_cluster(
         const float* query,
         std::size_t query_dim,
         const idx_t* centroid_index_ptr,
-        std::size_t centroid_index_size) const {
+        std::size_t centroid_index_size,
+        std::size_t k) const {
 
     // Pre-calculate total size needed for memory allocation
     std::size_t total_size = 0;
@@ -173,8 +152,10 @@ std::vector<std::pair<std::size_t, float>> VdpuIndexIVFFlat::search_in_cluster(
             }
         }
     }
-    std::vector<float> query_vector(query, query + query_dim);
-    return vdpu_distance_computer->calculate_distance(query_vector, search_index);
+    const std::vector<float> query_vector(query, query + query_dim);
+    auto results = vdpu_distance_computer->calculate_distance(query_vector, search_index);
+    results.resize(std::min(results.size(), k));
+    return results;
 }
 
 void VdpuIndexIVFFlat::reset() {
