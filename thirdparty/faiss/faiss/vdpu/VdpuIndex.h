@@ -38,7 +38,7 @@ struct VdpuDeleter {
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
    public:
-    static constexpr std::size_t kMaxThread = 4;
+    static constexpr std::size_t kMaxThread = 64;
 
     VdpuIndex() : BaseIndex(), vdpu_config() {}
 
