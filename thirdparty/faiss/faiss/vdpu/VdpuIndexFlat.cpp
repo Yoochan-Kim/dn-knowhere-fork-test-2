@@ -69,14 +69,9 @@ std::vector<std::pair<size_t, float>> VdpuIndexFlat::search_single_query(
         }
     }
 
-    auto distance_results =
-            vdpu_distance_computer->calculate_distance(query_vector, candidates_index);
-
-    const std::size_t result_count = std::min(distance_results.size(), params.k);
-    std::vector<std::pair<size_t, float>> result(result_count);
-    std::copy_n(distance_results.begin(), result_count, result.begin());
-
-    return result;
+    auto results = vdpu_distance_computer->calculate_distance(query_vector, candidates_index);
+    results.resize(std::min(results.size(), params.k));
+    return results;
 }
 
 } // namespace faiss::vdpu
