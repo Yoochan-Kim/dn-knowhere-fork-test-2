@@ -40,9 +40,9 @@ struct VdpuDistanceComputer : DistanceComputer {
     VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu);
     void set_query(const float* x) override;
     float operator()(idx_t i) override;
-    float operator_fallback(idx_t i);
+    float operator_fallback(idx_t i) const;
     float symmetric_dis(idx_t i, idx_t j) override;
-    float symmetric_dis_fallback(idx_t i, idx_t j);
+    float symmetric_dis_fallback(idx_t i, idx_t j) const;
 
     template <typename FallbackFunc>
     float calculate_vdpu_distance(
@@ -52,7 +52,7 @@ struct VdpuDistanceComputer : DistanceComputer {
 
     std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
             const std::vector<float>& query_vec,
-            const std::vector<std::size_t>& indices);
+            const std::vector<std::size_t>& indices) const;
     std::vector<std::pair<std::size_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
             const std::vector<std::size_t>& indices);

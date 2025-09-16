@@ -208,7 +208,8 @@ void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem() {
 
             const auto* vectors = reinterpret_cast<const float*>(codes);
             for (std::size_t i = 0; i < list_size; ++i) {
-                id_vector_pairs[idx++] = {ids[i], vectors + i * d};
+                id_vector_pairs[idx] = {ids[i], vectors + i * d};
+                ++idx;
             }
         }
     }

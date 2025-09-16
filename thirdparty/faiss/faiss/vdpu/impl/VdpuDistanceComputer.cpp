@@ -73,7 +73,7 @@ float VdpuDistanceComputer::operator()(idx_t i) {
             [this, i]() { return operator_fallback(i); });
 }
 
-float VdpuDistanceComputer::operator_fallback(idx_t i) {
+float VdpuDistanceComputer::operator_fallback(idx_t i) const {
     std::vector<float> vector_i(index->d);
     index->reconstruct(i, vector_i.data());
     return calculate_distance_faiss(
@@ -97,7 +97,7 @@ float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
             [this, i, j]() { return symmetric_dis_fallback(i, j); });
 }
 
-float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) {
+float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) const {
     std::vector<float> vector_i(index->d);
     std::vector<float> vector_j(index->d);
     index->reconstruct(i, vector_i.data());
@@ -112,7 +112,7 @@ float VdpuDistanceComputer::symmetric_dis_fallback(idx_t i, idx_t j) {
 std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance_fallback(
                 const std::vector<float>& query_vec,
-                const std::vector<std::size_t>& indices) {
+                const std::vector<std::size_t>& indices) const {
     std::vector<std::pair<std::size_t, float>> results;
     for (std::size_t i = 0; i < indices.size(); ++i) {
         std::vector<float> vector_i(index->d);
