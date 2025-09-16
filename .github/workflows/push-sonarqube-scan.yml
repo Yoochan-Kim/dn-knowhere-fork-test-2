@@ -53,7 +53,8 @@ jobs:
           workspace_build_path: ${{ vars.WORKSPACE_BUILD_PATH }}
           is_build_wrapper: true
           build_command: ${{ vars.BUILD_COMMAND }}
-          bw_output_path: bw-output
+          bw_output_path: ${{ vars.SONAR_BWOUTPUT_PATH }}
           sonar_exclusions: ${{ vars.SONARQUBE_EXCLUSION }}
           sonar_coverage_exclusions: ${{ vars.SONARQUBE_COVERAGE_EXCLUSION }}
-          sonar_llvm_cov_report_path: ${{ vars.SONARQUBE_COVERAGE_PATH }}
+          sonar_cov_report_path: ${{ vars.SONARQUBE_COVERAGE_PATH }}
+          project_base_dir: ${{ vars.PROJECT_BASE_DIR }}
