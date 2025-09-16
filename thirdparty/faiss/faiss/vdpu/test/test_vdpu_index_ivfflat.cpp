@@ -144,16 +144,6 @@ TEST_F(VdpuIndexIVFFlatTest, NprobeParameter) {
     EXPECT_TRUE(found_result) << "IVF search with nprobe should succeed";
 }
 
-TEST_F(VdpuIndexIVFFlatTest, InvertedListScanner) {
-    std::unique_ptr<faiss::InvertedListScanner> scanner(
-        index->get_InvertedListScanner(false, nullptr, nullptr));
-    EXPECT_TRUE(scanner != nullptr);
-
-    // Test scanner type is VdpuInvertedListScanner
-    auto vdpu_scanner = dynamic_cast<faiss::vdpu::VdpuInvertedListScanner*>(scanner.get());
-    EXPECT_TRUE(vdpu_scanner != nullptr);
-}
-
 TEST_F(VdpuIndexIVFFlatTest, RecallTest) {
     EXPECT_EQ(index->ntotal, NUM_VECTORS)
             << "Index should contain " << NUM_VECTORS << " vectors";

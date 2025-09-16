@@ -6,19 +6,7 @@
 #include <faiss/vdpu/VdpuIndexIVFFlat.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <cstring>
-#include <iostream>
-#include <limits>
-#include <mutex>
-#include <queue>
-#include <set>
-#include <stdexcept>
-#include <thread>
-
 namespace faiss::vdpu {
 
 VdpuIndexIVFFlat::VdpuIndexIVFFlat(
@@ -217,106 +205,6 @@ faiss::DistanceComputer* VdpuIndexIVFFlat::get_distance_computer() const {
     // Note(roydh): Return a new VdpuDistanceComputer instance for external use
     // This follows the pattern of other Index implementations
     return new VdpuDistanceComputer(this, vdpu_.get());
-}
-
-InvertedListScanner* VdpuIndexIVFFlat::get_InvertedListScanner(
-        bool store_pairs,
-        const IDSelector* sel,
-        const IVFSearchParameters* params) const {
-    return new VdpuInvertedListScanner(this, store_pairs, sel);
-}
-
-VdpuInvertedListScanner::VdpuInvertedListScanner(
-        const VdpuIndexIVFFlat* index,
-        bool store_pairs,
-        const IDSelector* sel)
-        : InvertedListScanner(store_pairs, sel), index(index) {
-    code_size = index->code_size;
-    keep_max = (index->metric_type == METRIC_INNER_PRODUCT);
-}
-
-void VdpuInvertedListScanner::set_query(const float* query_vector) {
-    query_vec.assign(query_vector, query_vector + index->d);
-
-    // Use VdpuIndex's distance computer (already initialized)
-    if (index->vdpu_distance_computer) {
-        index->vdpu_distance_computer->set_query(query_vec.data());
-    }
-}
-
-void VdpuInvertedListScanner::set_list(
-        idx_t list_no_arg,
-        float coarse_dis_arg) {
-    list_no = list_no_arg;
-    coarse_dis = coarse_dis_arg;
-}
-
-float VdpuInvertedListScanner::distance_to_code(const uint8_t* code) const {
-    // VdpuDistanceComputer handles all fallback processing
-    // (automatic CPU fallback when VDPU acceleration fails)
-    if (index->vdpu_distance_computer) {
-        return index->vdpu_distance_computer->calculate_distance_faiss(
-                query_vec.data(),
-                reinterpret_cast<const float*>(code),
-                index->d,
-                index->metric_type == METRIC_INNER_PRODUCT);
-    }
-
-    // Fallback to default IndexIVFFlat behavior only when VdpuDistanceComputer
-    // is unavailable
-    FAISS_THROW_MSG("VdpuDistanceComputer not available");
-}
-
-std::size_t VdpuInvertedListScanner::scan_codes(
-        std::size_t n,
-        const uint8_t* codes,
-        const float* code_norms,
-        const idx_t* ids,
-        float* distances,
-        idx_t* labels,
-        std::size_t k,
-        std::size_t& scan_cnt) const {
-    const float* vectors = reinterpret_cast<const float*>(codes);
-    std::size_t nup = 0;
-
-    // Distance calculation using VdpuDistanceComputer
-    // (internal VDPU acceleration attempt with automatic CPU fallback when
-    // needed)
-    for (std::size_t i = 0; i < n; ++i) {
-        if (sel && !sel->is_member(ids[i])) {
-            continue;
-        }
-
-        const float* vec = vectors + i * index->d;
-        float dis = 0.0f;
-
-        // VdpuDistanceComputer handles all fallback processing
-        if (index->vdpu_distance_computer) {
-            dis = index->vdpu_distance_computer->calculate_distance_faiss(
-                    query_vec.data(),
-                    vec,
-                    index->d,
-                    index->metric_type == METRIC_INNER_PRODUCT);
-        } else {
-            FAISS_THROW_MSG("VdpuDistanceComputer not available");
-        }
-
-        // Apply normalization if needed
-        if (code_norms && index->metric_type == METRIC_INNER_PRODUCT) {
-            dis /= code_norms[i];
-        }
-
-        // Update heap
-        if (!keep_max && dis < distances[0]) {
-            maxheap_replace_top(k, distances, labels, dis, ids[i]);
-            ++nup;
-        } else if (keep_max && dis > distances[0]) {
-            minheap_replace_top(k, distances, labels, dis, ids[i]);
-            ++nup;
-        }
-        ++scan_cnt;
-    }
-    return nup;
 }
 
 } // namespace faiss::vdpu

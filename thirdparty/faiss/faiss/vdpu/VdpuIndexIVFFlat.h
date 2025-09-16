@@ -18,7 +18,6 @@ namespace faiss::vdpu {
 struct DistanceComputer;
 
 class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
-    friend struct VdpuInvertedListScanner; // Allow access to private members
 
    public:
     VdpuIndexIVFFlat() : VdpuIndex<IndexIVFFlat>() {}
@@ -54,11 +53,6 @@ class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
 
     faiss::DistanceComputer* get_distance_computer() const override;
 
-    InvertedListScanner* get_InvertedListScanner(
-            bool store_pairs = false,
-            const IDSelector* sel = nullptr,
-            const IVFSearchParameters* params = nullptr) const override;
-
     void reset() override;
 
     void add_invlists_vectors_to_vdpu_mem();
@@ -71,33 +65,6 @@ private:
             std::size_t centroid_index_size,
             std::size_t k) const;
 
-};
-
-struct VdpuInvertedListScanner : InvertedListScanner {
-    const VdpuIndexIVFFlat* index;
-    std::vector<float> query_vec;
-    float coarse_dis;
-
-    VdpuInvertedListScanner(
-            const VdpuIndexIVFFlat* index,
-            bool store_pairs = false,
-            const IDSelector* sel = nullptr);
-
-    void set_query(const float* query_vector) override;
-    void set_list(idx_t list_no, float coarse_dis) override;
-    float distance_to_code(const uint8_t* code) const override;
-
-    size_t scan_codes(
-            size_t n,
-            const uint8_t* codes,
-            const float* code_norms,
-            const idx_t* ids,
-            float* distances,
-            idx_t* labels,
-            size_t k,
-            size_t& scan_cnt) const override;
-
-    virtual ~VdpuInvertedListScanner() = default;
 };
 
 } // namespace faiss::vdpu
