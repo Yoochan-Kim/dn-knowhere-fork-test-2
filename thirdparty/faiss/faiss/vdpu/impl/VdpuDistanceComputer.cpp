@@ -138,10 +138,11 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         return {};
     }
 
+    const std::size_t num_batches = (indices.size() + kBatchSize - 1) / kBatchSize;
     std::vector<std::pair<std::size_t, float>> all_results;
-    all_results.resize(std::min(kMaxVDPUSortSize, indices.size()));
-    std::size_t result_count = 0;
+    all_results.resize(std::min(kMaxVDPUSortSize * num_batches, indices.size()));
     
+    std::size_t result_count = 0;
     for (std::size_t start_idx = 0; start_idx < indices.size(); start_idx += kBatchSize) {
         const std::size_t end_idx = std::min(start_idx + kBatchSize, indices.size());
         const std::vector<std::size_t> batch_indices(indices.begin() + start_idx, indices.begin() + end_idx);
