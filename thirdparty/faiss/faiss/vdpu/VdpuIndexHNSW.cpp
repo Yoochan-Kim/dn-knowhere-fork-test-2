@@ -4,12 +4,6 @@
 #include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <vdpu_interface.h>
 
-#include <cmath>
-#include <iostream>
-#include <limits>
-#include <stdexcept>
-#include <thread>
-
 namespace faiss::vdpu {
 
 /**************************************************************

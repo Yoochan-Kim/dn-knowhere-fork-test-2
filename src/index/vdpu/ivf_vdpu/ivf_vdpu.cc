@@ -1,4 +1,3 @@
-#include <unordered_set>
 #include "faiss/IndexFlat.h"
 #include "faiss/impl/AuxIndexStructures.h"
 #include "faiss/index_io.h"

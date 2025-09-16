@@ -1,13 +1,8 @@
 #include <faiss/utils/distances.h>
 #include <faiss/vdpu/VdpuIndexFlat.h>
 #include <vdpu_interface.h>
-#include <iostream>
-#include <numeric>
-#include <queue>
-#include <algorithm>
 #include "knowhere/utils.h"
 #include "faiss/vdpu/VdpuConfig.h"
-#include <algorithm>
 
 namespace faiss::vdpu {
 VdpuIndexFlat::VdpuIndexFlat(

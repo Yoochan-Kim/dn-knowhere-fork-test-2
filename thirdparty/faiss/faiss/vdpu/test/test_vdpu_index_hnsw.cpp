@@ -3,13 +3,8 @@
 #include <faiss/vdpu/VdpuIndexHNSW.h>
 #include <gtest/gtest.h>
 #include <rt_utils/utils.h>
-#include <algorithm>
 #include <iostream>
-#include <memory>
-#include <random>
-#include <set>
 #include <vector>
-#include <string>
 #include <iomanip>
 
 // Define test parameters clearly

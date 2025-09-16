@@ -6,14 +6,7 @@
 #include <rt_utils/utils.h>
 
 #include <algorithm>
-#include <cmath>
 #include <iomanip>
-#include <iostream>
-#include <memory>
-#include <random>
-#include <set>
-#include <sstream>
-#include <string>
 #include <vector>
 
 class VdpuIndexIVFFlatTest : public ::testing::Test {
