@@ -97,11 +97,8 @@ class VdpuIndex : public BaseIndex {
 
         // Check configuration validity
         if (!is_config_valid()) {
-            std::cout
-                    << "[DEBUG][Warning] Invalid VDPU configuration: min_idset_size("
-                    << vdpu_config.vdpu_min_idset_size << ") is not valid"
-                    << "\n";
-            return;
+            FAISS_THROW_MSG("Invalid VDPU configuration: min_idset_size(" +
+                           std::to_string(vdpu_config.vdpu_min_idset_size) + ") is not valid");
         }
 
         // Initialize VDPU interface
@@ -124,11 +121,10 @@ class VdpuIndex : public BaseIndex {
 
         // Check dimension support
         if (!is_dimension_supported()) {
-            std::cout << "[DEBUG][Warning] VDPU only supports "
-                    << get_supported_dimensions_string()
-                    << " dimensions, current dim: " << this->d << "\n";
+            auto supported_dimensions = get_supported_dimensions_string();
             vdpu_ = nullptr;
-            return;
+            FAISS_THROW_MSG("VDPU only supports " + supported_dimensions +
+                           " dimensions, current dim: " + std::to_string(this->d));
         }
 
         try {
