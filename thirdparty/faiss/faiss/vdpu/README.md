@@ -1,6 +1,6 @@
 # VDPU (Vector Distance Processing Unit) for Faiss
 
-VDPU is a custom hardware acceleration extension module for the Faiss library. This module accelerates the HNSW (Hierarchical Navigable Small World) algorithm through VDPU hardware.
+VDPU is a custom hardware acceleration extension module for the Faiss library. This module accelerates the HNSW (Hierarchical Navigable Small World) and NSW (Navigable Small World) algorithms through VDPU hardware.
 
 ## Code Structure
 
@@ -11,8 +11,9 @@ faiss/vdpu/
 │   └── VdpuDistanceComputer.cpp          # VDPU-accelerated distance computer implementation
 ├── test/                      # Test directory
 │   ├── test_vdpu_dis_com.cpp    # Unit tests for VDPU distance computer
-│   ├── test_vdpu_index_hnsw.cpp # Integration tests for VDPU Index
+│   ├── test_vdpu_index_hnsw.cpp # Integration tests for VDPU HNSW Index
 │   ├── test_vdpu_index_flat.cpp # Integration tests for VDPU Flat Index
+│   ├── test_vdpu_index_nsw.cpp  # Integration tests for VDPU NSW Index
 │   └── CMakeLists.txt           # Test build configuration
 ├── script/                     # Script directory
 │   └── code_format_correction.sh # Code format correction script
@@ -21,6 +22,8 @@ faiss/vdpu/
 ├── VdpuIndexHNSW.cpp         # VDPU HNSW Index implementation
 ├── VdpuIndexFlat.h              # VDPU Flat Index interface
 ├── VdpuIndexFlat.cpp            # VDPU Flat Index implementation
+├── VdpuIndexNSW.h               # VDPU NSW Index interface
+├── VdpuIndexNSW.cpp             # VDPU NSW Index implementation
 ├── CMakeLists.txt            # VDPU module build configuration
 └── .clang_format             # Code formatting configuration
 ```
@@ -89,14 +92,22 @@ classDiagram
    - Provides configuration and monitoring interfaces
    - Supports multi-query search
 
-3. **Flat Index Interface (`VdpuIndexFlat`)**
+3. **NSW Index Interface (`VdpuIndexNSW`)**
+   - VDPU-accelerated NSW (Navigable Small World) index
+   - Inherits from VdpuIndexHNSW for simplified graph-based search
+   - Provides NSW-specific optimizations
+   - Single-layer navigation structure
+   - Efficient approximate nearest neighbor search
+   - Compatible with existing Faiss interfaces
+
+4. **Flat Index Interface (`VdpuIndexFlat`)**
    - VDPU-accelerated flat index for exact nearest neighbor search
    - Supports both L2 and Inner Product distance metrics
    - Efficient vector storage and retrieval
    - Hardware-accelerated distance computation
    - Compatible with Faiss IndexFlat interface
 
-4. **Configuration (`VdpuConfig`)**
+5. **Configuration (`VdpuConfig`)**
    - Hardware configuration parameters
      * VDPU card selection and management (`vdpu_card_index`)
      * ID set size limits (`vdpu_idset_limit`)
@@ -106,7 +117,7 @@ classDiagram
      * Logging and debugging options (`log_idset`)
      * Work condition validation (`check_vdpu_work_condition`)
 
-5. **Test Suite (`test/`)**
+6. **Test Suite (`test/`)**
    - Unit Tests (`test_vdpu_dis_com.cpp`)
      * VDPU distance computer initialization
      * Memory management
@@ -119,6 +130,12 @@ classDiagram
      * Configuration changes
      * Hardware fallback scenarios
      * Search accuracy validation
+   - NSW Index Tests (`test_vdpu_index_nsw.cpp`)
+     * NSW index initialization and configuration
+     * Vector addition and graph construction
+     * Search accuracy and recall validation
+     * Parameter optimization testing
+     * Multi-query search performance
    - Flat Index Tests (`test_vdpu_index_flat.cpp`)
      * Flat index initialization and configuration
      * Vector addition and storage management
@@ -126,7 +143,7 @@ classDiagram
      * Index reset and vector reload functionality
      * Multi-query search with different distance metrics
 
-6. **Build System**
+7. **Build System**
    - `CMakeLists.txt`: VDPU module build configuration
    - Separate CMakeLists.txt for tests
    - Source and header passing to parent scope
@@ -191,7 +208,14 @@ python run_test.py --clean
    - Search accuracy and recall
    - Multi-query search
 
-3. **VdpuIndexFlat Tests** (`test_vdpu_index_flat`)
+3. **VdpuIndexNSW Tests** (`test_vdpu_index_nsw`)
+   - NSW index initialization
+   - Graph construction verification
+   - Search accuracy and recall metrics
+   - Parameter tuning validation
+   - Multi-query batch processing
+
+4. **VdpuIndexFlat Tests** (`test_vdpu_index_flat`)
    - Flat index initialization with L2 and Inner Product metrics
    - Vector addition and management
    - Search accuracy validation

@@ -10,6 +10,7 @@ else()
     test_vdpu_index_hnsw
     test_vdpu_index_flat
     test_vdpu_index_ivfflat
+    test_vdpu_index_nsw
     )
 endif()
 

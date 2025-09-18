@@ -38,20 +38,9 @@ void VdpuIndexHNSW::add(idx_t n, const float* x) {
     IndexHNSW::add(n, x);
 }
 
-void VdpuIndexHNSW::search(
-        idx_t n,
-        const float* x,
+VdpuIndexParameters VdpuIndexHNSW::setup_search_parameters(
         idx_t k,
-        float* distances,
-        idx_t* labels,
         const SearchParameters* params) const {
-    if (!is_vdpu_available()) {
-        // Fallback to parent implementation
-        IndexHNSW::search(n, x, k, distances, labels, params);
-        return;
-    }
-
-    // setup search parameter
     VdpuIndexParameters vdpu_params;
 
     if (params != nullptr) {
@@ -73,6 +62,25 @@ void VdpuIndexHNSW::search(
         vdpu_params.hnsw.check_relative_distance = hnsw.check_relative_distance;
     }
     vdpu_params.k = k;
+
+    return vdpu_params;
+}
+
+void VdpuIndexHNSW::search(
+        idx_t n,
+        const float* x,
+        idx_t k,
+        float* distances,
+        idx_t* labels,
+        const SearchParameters* params) const {
+    if (!is_vdpu_available()) {
+        // Fallback to parent implementation
+        IndexHNSW::search(n, x, k, distances, labels, params);
+        return;
+    }
+
+    // setup search parameter
+    VdpuIndexParameters vdpu_params = setup_search_parameters(k, params);
 
     search_thread_dispatcher(
             n,

@@ -99,6 +99,11 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
             std::vector<bool>& is_visited,
             const VdpuIndexParameters& params,
             float& accumulated_alpha) const;
+
+   protected:
+    VdpuIndexParameters setup_search_parameters(
+            idx_t k,
+            const SearchParameters* params) const;
 };
 
 } // namespace faiss::vdpu
