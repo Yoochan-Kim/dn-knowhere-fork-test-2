@@ -20,7 +20,7 @@ VdpuIndexIVFFlat::VdpuIndexIVFFlat(
 }
 
 void VdpuIndexIVFFlat::add(idx_t vector_count, const float* vectors) {
-    add_vectors_to_vdpu_mem(vector_count, vectors, ntotal);
+    add_vectors_to_vdpu_mem(vector_count, vectors);
     IndexIVFFlat::add(vector_count, vectors); // add base ntotal to xids
 }
 
@@ -157,14 +157,14 @@ void VdpuIndexIVFFlat::reset() {
  * Collects vectors from all inverted lists, sorts them by vector ID (0,1,2,...),
  * and uploads to VDPU memory in a single batch operation for optimal performance.
  */
-void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem() {
-    if (!vdpu_ || !invlists) {
-        FAISS_THROW_MSG("VDPU or invlists not initialized");
-    }
+void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem(size_t vector_count, std::optional<size_t> start_idx) {
+    FAISS_THROW_IF_MSG(!is_vdpu_available(), "VDPU not initialized");
+    FAISS_THROW_IF_MSG(!invlists, "Invlists not initialized");
+    FAISS_THROW_IF_MSG(vector_count == 0, "Vector count must be greater than 0");
 
     // Note(yoochan.kim): Collect ID-vector pairs for sorting by ID before VDPU upload
     std::vector<std::pair<idx_t, const float*>> id_vector_pairs;
-    id_vector_pairs.resize(ntotal);
+    id_vector_pairs.resize(vector_count);
 
     std::size_t idx = 0;
     for (std::size_t list_id = 0; list_id < nlist; ++list_id) {
@@ -187,7 +187,7 @@ void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem() {
 
     // Note(yoochan.kim): Copy vectors in ID-sorted order for atomicity and minimal VDPU call overhead
     std::vector<float> all_vectors;
-    all_vectors.resize(ntotal * d);
+    all_vectors.resize(vector_count * d);
     std::size_t offset = 0;
     for (const auto& [id, vector_ptr] : id_vector_pairs) {
         // TODO(yoochan.kim): Consider moving data into vdpu and deleting it from host memory
@@ -196,15 +196,10 @@ void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem() {
     }
 
     if (!all_vectors.empty()) {
-        add_vectors_to_vdpu_mem(ntotal, all_vectors.data(), 0);
+        add_vectors_to_vdpu_mem(vector_count, all_vectors.data(), start_idx);
     }
 }
 
 
-faiss::DistanceComputer* VdpuIndexIVFFlat::get_distance_computer() const {
-    // Note(roydh): Return a new VdpuDistanceComputer instance for external use
-    // This follows the pattern of other Index implementations
-    return new VdpuDistanceComputer(this, vdpu_.get());
-}
 
 } // namespace faiss::vdpu

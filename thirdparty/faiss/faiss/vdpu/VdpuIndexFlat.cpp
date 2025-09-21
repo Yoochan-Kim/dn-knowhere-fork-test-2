@@ -14,7 +14,7 @@ VdpuIndexFlat::VdpuIndexFlat(
 
 void VdpuIndexFlat::add(idx_t num_vectors, const float* vectors_ptr) {
     vectors.insert(vectors.end(), vectors_ptr, vectors_ptr + num_vectors * d);
-    add_vectors_to_vdpu_mem(num_vectors, vectors_ptr, ntotal);
+    add_vectors_to_vdpu_mem(num_vectors, vectors_ptr);
     ntotal += num_vectors;
 }
 

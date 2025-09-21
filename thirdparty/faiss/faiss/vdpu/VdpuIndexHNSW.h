@@ -45,7 +45,6 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
             idx_t* labels,
             const SearchParameters* params = nullptr) const override;
 
-    faiss::DistanceComputer* get_distance_computer() const override;
 
     void reset() override;
 

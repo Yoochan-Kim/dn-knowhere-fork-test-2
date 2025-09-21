@@ -19,22 +19,9 @@ VdpuIndexHNSW::VdpuIndexHNSW(
     own_fields = true; // We own the storage
 }
 
-faiss::DistanceComputer* VdpuIndexHNSW::get_distance_computer() const {
-    // Note(roydh): Return a new VdpuDistanceComputer instance for external use
-    // This follows the pattern of other Index implementations
-    // Note(taejun): Also, sonarqube suggests to avoid returning a raw pointer,
-    // but in this case, we follow the existing pattern in Faiss for compatibility.
-    return new VdpuDistanceComputer(this, vdpu_.get());
-}
 
 void VdpuIndexHNSW::add(idx_t n, const float* x) {
-    // Add vectors to VDPU memory if available
-    if (is_vdpu_available()) {
-        add_vectors_to_vdpu_mem(n, x, ntotal);
-    }
-
-    // Use parent's add method for HNSW structure
-    // Need to implement this for VDPU-accelerated add
+    add_vectors_to_vdpu_mem(n, x);
     IndexHNSW::add(n, x);
 }
 

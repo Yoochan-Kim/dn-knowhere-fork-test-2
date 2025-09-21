@@ -51,11 +51,10 @@ class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
             const IVFSearchParameters* params = nullptr,
             IndexIVFStats* ivf_stats = nullptr) const override;
 
-    faiss::DistanceComputer* get_distance_computer() const override;
 
     void reset() override;
 
-    void add_invlists_vectors_to_vdpu_mem();
+    void add_invlists_vectors_to_vdpu_mem(size_t vector_count, std::optional<size_t> start_idx = std::nullopt);
 
 private:
     std::vector<std::pair<std::size_t, float>> search_in_cluster(
