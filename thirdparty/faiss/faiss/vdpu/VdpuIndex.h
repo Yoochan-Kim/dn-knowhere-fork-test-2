@@ -7,10 +7,11 @@
 #include <vdpu_interface.h>
 
 #include <algorithm>
-#include <array>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <vector>
+#include <variant>
 
 namespace faiss::vdpu{
 
@@ -38,14 +39,57 @@ struct VdpuDeleter {
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
    public:
-    static constexpr std::size_t kMaxThread = 64;
+    VdpuConfig vdpu_config;
+    std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
 
-    VdpuIndex() : BaseIndex(), vdpu_config() {}
+    VdpuIndex() : BaseIndex(), vdpu_config(), is_vdpu_owner_(true),
+                  vdpu_offset_(0), vdpu_max_capacity_(std::nullopt) {}
+
+    template <typename... Args>
+    explicit VdpuIndex(size_t vdpu_offset_start, size_t vdpu_max_capacity, VdpuConfig config, Args&&... args)
+            : BaseIndex(std::forward<Args>(args)...),
+              vdpu_config(std::move(config)),
+              is_vdpu_owner_(true),
+              vdpu_offset_(vdpu_offset_start),
+              vdpu_max_capacity_(vdpu_max_capacity) {
+        if (!is_valid_capacity()) {
+            FAISS_THROW_MSG(get_capacity_error_message());
+        }
+        init_vdpu();
+    }
+
+    template <typename... Args>
+    explicit VdpuIndex(size_t vdpu_offset_start, size_t vdpu_max_capacity, VdpuConfig config,
+                      std::weak_ptr<::vdpu::IVDPU> vdpu, Args&&... args)
+            : BaseIndex(std::forward<Args>(args)...),
+              vdpu_config(std::move(config)),
+              is_vdpu_owner_(false),
+              vdpu_offset_(vdpu_offset_start),
+              vdpu_max_capacity_(vdpu_max_capacity),
+              vdpu_(vdpu) {
+        if (!is_valid_capacity()) {
+            FAISS_THROW_MSG(get_capacity_error_message());
+        }
+        init_vdpu();
+    }
 
     template <typename... Args>
     explicit VdpuIndex(VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config(std::move(config)) {
+              vdpu_config(std::move(config)),
+              is_vdpu_owner_(true),
+              vdpu_offset_(0),
+              vdpu_max_capacity_(get_max_vectors(this->d)) {
+        init_vdpu();
+    }
+
+    template <typename... Args>
+    explicit VdpuIndex(size_t vdpu_offset_start, VdpuConfig config, Args&&... args)
+            : BaseIndex(std::forward<Args>(args)...),
+              vdpu_config(std::move(config)),
+              is_vdpu_owner_(true),
+              vdpu_offset_(vdpu_offset_start),
+              vdpu_max_capacity_(get_max_vectors(this->d) - vdpu_offset_start) {
         init_vdpu();
     }
 
@@ -54,135 +98,55 @@ class VdpuIndex : public BaseIndex {
     // constructor with no arguments is called first, and then init_vdpu() is
     // called to set up the VDPU engine.
     bool init_vdpu() {
-        FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
-        init_vdpu_engine();
+        // Note(yoochan.kim): For deserialization, set default capacity if not set
+        if (!vdpu_max_capacity_.has_value()) {
+            vdpu_max_capacity_ = get_max_vectors(this->d);
+        }
+
+        if (is_vdpu_owner_) {
+            FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
+            init_vdpu_engine();
+        }
+
+        FAISS_THROW_IF_MSG(!is_vdpu_available(), "VDPU is not available");
+
         vdpu_distance_computer =
-                std::make_unique<VdpuDistanceComputer>(this, vdpu_.get());
+                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_offset_);
         return is_vdpu_available();
     }
 
     bool is_vdpu_available() const {
-        return vdpu_ != nullptr;
+        return get_vdpu_ptr() != nullptr;
     }
 
-    void add_vectors_to_vdpu_mem(size_t n, const float* x, size_t start_idx) {
-        if (!vdpu_ || !x) {
-            FAISS_THROW_MSG("VDPU or x is not initialized");
+    void add_vectors_to_vdpu_mem(size_t n, const float* x, std::optional<size_t> start_idx = std::nullopt) {
+        FAISS_THROW_IF_MSG(!get_vdpu_ptr() || !x, "VDPU or x is not initialized");
+
+        size_t actual_start_idx = start_idx.value_or(this->ntotal);
+        FAISS_THROW_IF_MSG(!is_vdpu_capacity_available(n, actual_start_idx), "VDPU capacity exceeded");
+
+        std::vector<std::vector<float>> vectors(n);
+        for (size_t i = 0; i < n; ++i) {
+            vectors[i].assign(x + i * this->d, x + (i + 1) * this->d);
         }
 
+        size_t vdpu_start_idx = vdpu_offset_ + actual_start_idx;
         try {
-            std::vector<std::vector<float>> vectors(n);
-            for (size_t i = 0; i < n; ++i) {
-                vectors[i].assign(x + i * this->d, x + (i + 1) * this->d);
-            }
-            vdpu_->write_multiple_vectors(n, this->d, vectors, start_idx);
+            get_vdpu_ptr()->write_multiple_vectors(n, this->d, vectors, vdpu_start_idx);
         } catch (const std::exception& e) {
-            FAISS_THROW_MSG(
-                    "Failed to add vectors to VDPU memory: " +
-                    std::string(e.what()));
+            FAISS_THROW_MSG("Failed to add vectors to VDPU memory: " + std::string(e.what()));
         }
     }
 
-    VdpuConfig vdpu_config;
-    std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
-    std::unique_ptr<::vdpu::IVDPU, VdpuDeleter> vdpu_{nullptr};
-
-    void init_vdpu_engine() {
-        // Check available FPGA cards
-        auto available_fpga = check_available_fpga_cards();
-        if (available_fpga.empty()) {
-            std::cout << "[DEBUG][Warning] No VDPU cards available\n";
-            return;
-        }
-
-        // Check configuration validity
-        if (!is_config_valid()) {
-            FAISS_THROW_MSG("Invalid VDPU configuration: min_idset_size(" +
-                           std::to_string(vdpu_config.vdpu_min_idset_size) + ") is not valid");
-        }
-
-        // Initialize VDPU interface
-        try {
-            if (!vdpu_config.vdpu_card_index.empty()) {
-                vdpu_.reset(&::vdpu::IVDPU::getInstance(
-                        vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset));
+    std::weak_ptr<::vdpu::IVDPU> get_weak_vdpu() const {
+        return std::visit([](const auto& ptr) -> std::weak_ptr<::vdpu::IVDPU> {
+            using T = std::decay_t<decltype(ptr)>;
+            if constexpr (std::is_same_v<T, std::shared_ptr<::vdpu::IVDPU>>) {
+                return ptr;
             } else {
-                vdpu_.reset(&::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset));
+                return ptr;
             }
-        } catch (const std::exception& e) {
-            vdpu_ = nullptr;
-            FAISS_THROW_MSG(
-                    "Failed to get VDPU instance: " + std::string(e.what()));
-        }
-
-        if (!is_vdpu_available()) {
-            return;
-        }
-
-        // Check dimension support
-        if (!is_dimension_supported()) {
-            auto supported_dimensions = get_supported_dimensions_string();
-            vdpu_ = nullptr;
-            FAISS_THROW_MSG("VDPU only supports " + supported_dimensions +
-                           " dimensions, current dim: " + std::to_string(this->d));
-        }
-
-        try {
-            vdpu_->setDimension(this->d);
-            vdpu_->setIsCosine(is_similarity_metric(this->metric_type));
-        } catch (const std::system_error& e) {
-            vdpu_ = nullptr;
-            FAISS_THROW_MSG(std::string(e.what()));
-        }
-        
-        std::cout << "[DEBUG] VDPU initialized successfully with dimension "
-                  << this->d << " and is cosine: " << std::boolalpha
-                  << is_similarity_metric(this->metric_type)
-                  << std::noboolalpha << "\n";
-    }
-
-    std::vector<size_t> check_available_fpga_cards() {
-        std::vector<size_t> available_fpga;
-        try {
-            available_fpga = ::vdpu::IVDPU::list_available_fpga();
-        } catch (const std::exception& e) {
-            vdpu_ = nullptr;
-            FAISS_THROW_MSG(
-                    "Failed to list available FPGA cards: " +
-                    std::string(e.what()));
-        }
-
-        for (auto target_vdpu_index : vdpu_config.vdpu_card_index) {
-            if (std::find(
-                        available_fpga.begin(),
-                        available_fpga.end(),
-                        target_vdpu_index) == available_fpga.end()) {
-                FAISS_THROW_MSG(
-                        "VDPU card " + std::to_string(target_vdpu_index) +
-                        " is not available.");
-            }
-        }
-
-        return available_fpga;
-    }
-
-    std::string get_supported_dimensions_string() const {
-        std::string result;
-        for (const auto& dim : vdpu_->getSupportedVectorDimensions()) {
-            if (!result.empty()) result += ", ";
-            result += std::to_string(dim);
-        }
-        return result;
-    }
-
-    bool is_dimension_supported() const {
-        const auto supported_dims = vdpu_->getSupportedVectorDimensions();
-        return std::find(supported_dims.begin(), supported_dims.end(), this->d) != supported_dims.end();
-    }
-
-    bool is_config_valid() const {
-        return vdpu_config.check_vdpu_work_condition(
-                vdpu_config.vdpu_min_idset_size);
+        }, vdpu_);
     }
 
     template<typename SearchFunction>
@@ -223,7 +187,7 @@ class VdpuIndex : public BaseIndex {
                         std::lock_guard lock(result_write_mutex);
                         for (std::size_t result_idx = 0; result_idx < result.size(); ++result_idx) {
                             distances_ptr[query_idx * params.k + result_idx] = result[result_idx].second;
-                            
+
                             // Note(yoochan.kim): Implicit conversion from size_t to idx_t occurs here.
                             // VDPU returns size_t type IDs (labels), but faiss requires idx_t (int64_t) as label type.
                             // This conversion is currently unavoidable but requires discussion for future alignment.
@@ -240,6 +204,165 @@ class VdpuIndex : public BaseIndex {
                 thread.join();
             }
         }
+    }
+
+    static constexpr size_t get_max_vectors(size_t dimension) {
+        if (dimension <= 0) {
+            FAISS_THROW_MSG("Invalid dimension: dimension must be positive");
+        }
+        return kTotalMemory / (dimension * sizeof(float));
+    }
+
+    faiss::DistanceComputer* get_distance_computer() const override {
+        // Note(roydh): Return a new VdpuDistanceComputer instance for external use
+        // This follows the pattern of other Index implementations
+        // Note(taejun): Also, sonarqube suggests to avoid returning a raw pointer,
+        // but in this case, we follow the existing pattern in Faiss for compatibility.
+        return new VdpuDistanceComputer(this, get_vdpu_ptr(), vdpu_offset_);
+    }
+
+   private:
+
+    // NOTE: temporary implementation (from F210Config)
+    static constexpr uint64_t BANK_SIZE = 0x40000000; // 1GB per bank
+    static constexpr size_t BANKS = 32;
+    static constexpr uint64_t kTotalMemory = BANK_SIZE * BANKS; // 32GB total
+
+    static constexpr std::size_t kMaxThread = 64;
+    
+    bool is_vdpu_owner_;
+    size_t vdpu_offset_;
+    std::optional<size_t> vdpu_max_capacity_;
+    std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
+    
+    ::vdpu::IVDPU* get_vdpu_ptr() const {
+        return std::visit([](const auto& ptr) -> ::vdpu::IVDPU* {
+            using T = std::decay_t<decltype(ptr)>;
+            if constexpr (std::is_same_v<T, std::shared_ptr<::vdpu::IVDPU>>) {
+                return ptr.get();
+            } else {
+                auto locked = ptr.lock();
+                return locked ? locked.get() : nullptr;
+            }
+        }, vdpu_);
+    }
+
+    void init_vdpu_engine() {
+        // Check available FPGA cards
+        auto available_fpga = check_available_fpga_cards();
+        if (available_fpga.empty()) {
+            std::cout << "[DEBUG][Warning] No VDPU cards available\n";
+            return;
+        }
+
+        // Check configuration validity
+        if (!is_config_valid()) {
+            FAISS_THROW_MSG("Invalid VDPU configuration: min_idset_size(" +
+                           std::to_string(vdpu_config.vdpu_min_idset_size) + ") is not valid");
+        }
+
+        // Initialize VDPU interface
+        ::vdpu::IVDPU* raw_vdpu = nullptr;
+        try {
+            raw_vdpu = vdpu_config.vdpu_card_index.empty()
+                ? &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset)
+                : &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset);
+        } catch (const std::system_error& e) {
+            FAISS_THROW_MSG("Failed to get VDPU instance: " + std::string(e.what()));
+        }
+
+        vdpu_ = std::shared_ptr<::vdpu::IVDPU>(raw_vdpu, VdpuDeleter{});
+
+        FAISS_THROW_IF_MSG(!is_vdpu_available(), "Failed to initialize VDPU instance");
+
+        // Check dimension support
+        if (!is_dimension_supported()) {
+            auto supported_dimensions = get_supported_dimensions_string();
+            vdpu_ = nullptr;
+            FAISS_THROW_MSG("VDPU only supports " + supported_dimensions +
+                           " dimensions, current dim: " + std::to_string(this->d));
+        }
+
+        try {
+            get_vdpu_ptr()->setDimension(this->d);
+            get_vdpu_ptr()->setIsCosine(is_similarity_metric(this->metric_type));
+        } catch (const std::system_error& e) {
+            vdpu_ = std::shared_ptr<::vdpu::IVDPU>();
+            FAISS_THROW_MSG(std::string(e.what()));
+        }
+        
+        std::cout << "[DEBUG] VDPU initialized successfully with dimension "
+                  << this->d << " and is cosine: " << std::boolalpha
+                  << is_similarity_metric(this->metric_type)
+                  << std::noboolalpha << "\n";
+    }
+
+    std::vector<size_t> check_available_fpga_cards() {
+        std::vector<size_t> available_fpga;
+        try {
+            available_fpga = ::vdpu::IVDPU::list_available_fpga();
+        } catch (const std::exception& e) {
+            vdpu_ = std::shared_ptr<::vdpu::IVDPU>();
+            FAISS_THROW_MSG(
+                    "Failed to list available FPGA cards: " +
+                    std::string(e.what()));
+        }
+
+        for (auto target_vdpu_index : vdpu_config.vdpu_card_index) {
+            if (std::find(
+                        available_fpga.begin(),
+                        available_fpga.end(),
+                        target_vdpu_index) == available_fpga.end()) {
+                FAISS_THROW_MSG(
+                        "VDPU card " + std::to_string(target_vdpu_index) +
+                        " is not available.");
+            }
+        }
+
+        return available_fpga;
+    }
+
+    std::string get_supported_dimensions_string() const {
+        std::string result;
+        for (const auto& dim : get_vdpu_ptr()->getSupportedVectorDimensions()) {
+            if (!result.empty()) result += ", ";
+            result += std::to_string(dim);
+        }
+        return result;
+    }
+
+    bool is_dimension_supported() const {
+        const auto supported_dims = get_vdpu_ptr()->getSupportedVectorDimensions();
+        return std::find(supported_dims.begin(), supported_dims.end(), this->d) != supported_dims.end();
+    }
+
+    bool is_config_valid() const {
+        return vdpu_config.check_vdpu_work_condition(
+                vdpu_config.vdpu_min_idset_size);
+    }
+
+    bool is_valid_capacity() const {
+        // Note(yoochan.kim): Temporary implementation. Should be handled by VDPU driver later.
+        // Current implementation assumes no separate interface for HBM usage.
+        if (!vdpu_max_capacity_.has_value()) return false;
+        size_t max_vectors = get_max_vectors(this->d);
+        return vdpu_offset_ + vdpu_max_capacity_.value() <= max_vectors;
+    }
+
+    bool is_vdpu_capacity_available(size_t n, std::optional<size_t> start_idx = std::nullopt) const {
+        if (!vdpu_max_capacity_.has_value()) return false;
+        size_t actual_start_idx = start_idx.value_or(this->ntotal);
+        return actual_start_idx + n <= vdpu_max_capacity_.value();
+    }
+
+    std::string get_capacity_error_message() const {
+        size_t max_vectors = get_max_vectors(this->d);
+        size_t requested = vdpu_offset_ + vdpu_max_capacity_.value();
+        return "VDPU out of memory. Tried to allocate " +
+               std::to_string(requested) + " vectors (" +
+               std::to_string(max_vectors) + " total capacity; " +
+               std::to_string(vdpu_offset_) + " offset start; " +
+               std::to_string(max_vectors - vdpu_offset_) + " available)";
     }
 }; // VdpuIndex
 
