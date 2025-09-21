@@ -905,9 +905,7 @@ Index* read_index(IOReader* f, int io_flags) {
         READVECTOR(idxf->vdpu_config.vdpu_card_index);
         READVECTOR(idxf->vectors);
         idxf->init_vdpu();
-        if (idxf->is_vdpu_available()) {
-            idxf->add_vectors_to_vdpu_mem(idxf->ntotal, idxf->vectors.data(), 0);
-        }
+        idxf->add_vectors_to_vdpu_mem(idxf->ntotal, idxf->vectors.data(), 0);
         idx = idxf;
     } else if (h == fourcc("IxHE") || h == fourcc("IxHe")) {
         IndexLSH* idxl = new IndexLSH();
@@ -1190,11 +1188,9 @@ Index* read_index(IOReader* f, int io_flags) {
         READ1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
         READ1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
         READVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
-        
+
         ivfl_vdpu->init_vdpu();
-        if (ivfl_vdpu->is_vdpu_available()) {
-            ivfl_vdpu->add_invlists_vectors_to_vdpu_mem();
-        }
+        ivfl_vdpu->add_invlists_vectors_to_vdpu_mem(ivfl_vdpu->ntotal, 0);
         idx = ivfl_vdpu;
     } else if (h == fourcc("IwFl")) {
         IndexIVFFlat* ivfl = new IndexIVFFlat();
@@ -1444,11 +1440,9 @@ Index* read_index(IOReader* f, int io_flags) {
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
             READVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
             idx_vdpu_hnsw->init_vdpu();
-            // Add all vectors in the storage to vdpu memory if available
-            if (idx_vdpu_hnsw->is_vdpu_available() && dynamic_cast<IndexFlat*>(idxhnsw->storage)) {
-                auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);
-                idx_vdpu_hnsw->add_vectors_to_vdpu_mem(storage->ntotal, storage->get_xb(), 0);
-            }
+            auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);
+            FAISS_THROW_IF_NOT_MSG(storage, "VdpuIndexHNSW requires IndexFlat storage");
+            idx_vdpu_hnsw->add_vectors_to_vdpu_mem(storage->ntotal, storage->get_xb(), 0);
         }
         idx = idxhnsw;
     } else if (
