@@ -36,7 +36,7 @@ struct VdpuDistanceComputer : DistanceComputer {
     static constexpr std::size_t kMaxVDPUSortSize = 256; // NOTE: temporary implementation (vdpu_config::kMaxVDPUSortSize)
 
     // Constructor using polymorphism - works with any Index type
-    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu);
+    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t offset = 0);
     void set_query(const float* x) override;
     float operator()(idx_t i) override;
     float operator_fallback(idx_t i) const;

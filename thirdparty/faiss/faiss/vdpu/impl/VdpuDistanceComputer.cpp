@@ -16,8 +16,10 @@ namespace faiss::vdpu {
 // VdpuDistanceComputer implementation
 VdpuDistanceComputer::VdpuDistanceComputer(
         const Index* index,
-        ::vdpu::IVDPU* vdpu)
+        ::vdpu::IVDPU* vdpu,
+        size_t offset)
         : index(index), vdpu(vdpu) {
+    // TODO(yoochan.kim): Store and use offset for ID calculation
     query_buffer_.resize(index->d);
     vector_buffer_.resize(index->d);
 }
