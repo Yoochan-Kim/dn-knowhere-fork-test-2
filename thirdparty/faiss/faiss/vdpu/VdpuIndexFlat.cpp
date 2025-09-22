@@ -1,5 +1,6 @@
 #include <faiss/utils/distances.h>
 #include <faiss/vdpu/VdpuIndexFlat.h>
+#include <faiss/impl/IDSelector.h>
 #include <vdpu_interface.h>
 #include "knowhere/utils.h"
 #include "faiss/vdpu/VdpuConfig.h"

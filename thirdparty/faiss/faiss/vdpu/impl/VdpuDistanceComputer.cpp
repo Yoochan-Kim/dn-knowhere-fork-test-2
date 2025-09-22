@@ -5,18 +5,11 @@
 
 #include <faiss/FaissHook.h>
 #include <faiss/impl/FaissAssert.h>
-#include <faiss/impl/ResultHandler.h>
-#include <faiss/utils/distances.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 
 #include <vdpu_interface.h>
 
-#include <algorithm>
 #include <cstddef>
-#include <cstdint>
-#include <iostream>
-#include <limits>
-#include <vector>
 
 namespace faiss::vdpu {
 

@@ -7,7 +7,6 @@
 
 #include <faiss/Index.h>
 #include <faiss/impl/DistanceComputer.h>
-#include <faiss/impl/ResultHandler.h>
 #include <vdpu_interface.h>
 
 #include <cstddef>
