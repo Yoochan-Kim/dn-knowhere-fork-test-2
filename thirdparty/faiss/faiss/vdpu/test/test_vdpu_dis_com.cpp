@@ -135,18 +135,18 @@ TEST_F(VdpuDistanceComputerTestCosine, SetQueryTest) {
 
 template <bool USE_COSINE_DISTANCE>
 void OperatorTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
-    // Use first stored vector as query to ensure distance to itself is 0
-    std::vector<float> first_vector(test->dimension);
-    test->index->storage->reconstruct(0, first_vector.data());
-    test->dist_computer->set_query(first_vector.data());
+    // Use second stored vector as query to ensure distance to itself is 0
+    std::vector<float> second_vector(test->dimension);
+    test->index->storage->reconstruct(1, second_vector.data());
+    test->dist_computer->set_query(second_vector.data());
 
     // Test distance from query to itself (should be very close to 0)
-    auto dist_self = test->dist_computer->operator()(0);
+    auto dist_self = test->dist_computer->operator()(1);
     EXPECT_NEAR(dist_self, 0.0f, test->epsilon);
 
     // Test distance to different vector (should be > 0)
     if (test->index->ntotal > 1) {
-        auto dist_other = test->dist_computer->operator()(1);
+        auto dist_other = test->dist_computer->operator()(0);
         EXPECT_GT(dist_other, 0.0f);
     }
 }
@@ -162,15 +162,15 @@ template <bool USE_COSINE_DISTANCE>
 void SymmetricDistanceTest(
         VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     // Test distance between different vectors
-    auto dist = test->dist_computer->symmetric_dis(0, 1);
+    auto dist = test->dist_computer->symmetric_dis(1, 2);
     EXPECT_GT(dist, 0.0f);
 
     // Test symmetry - should be exactly equal
-    auto dist_reverse = test->dist_computer->symmetric_dis(1, 0);
+    auto dist_reverse = test->dist_computer->symmetric_dis(2, 1);
     EXPECT_FLOAT_EQ(dist, dist_reverse);
 
     // Test distance from vector to itself (should be very close to 0)
-    auto dist_self = test->dist_computer->symmetric_dis(0, 0);
+    auto dist_self = test->dist_computer->symmetric_dis(1, 1);
     EXPECT_NEAR(dist_self, 0.0f, test->epsilon);
 }
 
