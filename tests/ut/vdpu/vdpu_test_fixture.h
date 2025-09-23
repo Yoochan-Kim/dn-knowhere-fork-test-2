@@ -99,9 +99,6 @@ public:
 
             auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
             REQUIRE(train_status == knowhere::Status::success);
-            REQUIRE(vdpu_index.value().Dim() == dimension);
-            REQUIRE(vdpu_index.value().Count() == total_count);
-            REQUIRE(vdpu_index.value().Size() > 0);
         }
     }
 
@@ -162,29 +159,6 @@ public:
             REQUIRE(search_result.has_value());
             REQUIRE(search_result.value()->GetRows() == query_count);
             REQUIRE(search_result.value()->GetDim() == topk);
-        }
-    }
-
-    void TestDataTypes(const std::string& index_type,
-                       const std::string& distance_type,
-                       int32_t dimension,
-                       int32_t total_count,
-                       JsonConfigFn customize_config) const {
-
-        CAPTURE(index_type, distance_type, dimension, total_count);
-        SECTION("Testing VDPU Data Types") {
-            auto fp32_index = CreateIndex(index_type);
-            REQUIRE(fp32_index.has_value());
-
-            auto train_ds = GenVdpuDataSet(total_count, dimension, train_ds_seed);
-            auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
-            if (customize_config) {
-                customize_config(conf);
-            }
-            
-            auto build_status = fp32_index.value().Build(train_ds, conf);
-            REQUIRE(build_status == knowhere::Status::success);
-            REQUIRE(fp32_index.value().Count() == total_count);
         }
     }
 
@@ -284,18 +258,18 @@ public:
             if (customize_config) {
                 customize_config(conf);
             }
-            
+
             auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
             REQUIRE(train_status == knowhere::Status::success);
-            
+
             auto meta_result = vdpu_index.value().GetIndexMeta(conf);
             REQUIRE(meta_result.has_value());
-            
+
             auto meta_ds = meta_result.value();
-            
+
             auto json_info = meta_ds->GetJsonInfo();
             auto json_id_set = meta_ds->GetJsonIdSet();
-            
+
             REQUIRE(!json_info.empty());
             REQUIRE(!json_id_set.empty());
         }
@@ -320,7 +294,7 @@ public:
             if (customize_config) {
                 customize_config(conf);
             }
-            
+
             auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
             REQUIRE(train_status == knowhere::Status::success);
 
@@ -334,6 +308,106 @@ public:
 
             float recall = GetKNNRecall(*gt_result.value(), *vdpu_result.value());
             REQUIRE(recall >= min_recall_threshold);
+        }
+    }
+
+    void TestType(const std::string& index_type,
+                  const std::string& distance_type,
+                  int32_t dimension,
+                  int32_t total_count,
+                  JsonConfigFn customize_config) const {
+
+        CAPTURE(index_type, distance_type, dimension, total_count);
+        SECTION("Type") {
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+
+            auto vdpu_index = CreateIndex(index_type);
+            REQUIRE(vdpu_index.has_value());
+
+            auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
+            if (customize_config) {
+                customize_config(conf);
+            }
+
+            auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+            REQUIRE(train_status == knowhere::Status::success);
+
+            REQUIRE(vdpu_index.value().Type() == index_type);
+        }
+    }
+
+    void TestDim(const std::string& index_type,
+                 const std::string& distance_type,
+                 int32_t dimension,
+                 int32_t total_count,
+                 JsonConfigFn customize_config) const {
+
+        CAPTURE(index_type, distance_type, dimension, total_count);
+        SECTION("Dim") {
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+
+            auto vdpu_index = CreateIndex(index_type);
+            REQUIRE(vdpu_index.has_value());
+
+            auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
+            if (customize_config) {
+                customize_config(conf);
+            }
+
+            auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+            REQUIRE(train_status == knowhere::Status::success);
+
+            REQUIRE(vdpu_index.value().Dim() == dimension);
+        }
+    }
+
+    void TestSize(const std::string& index_type,
+                  const std::string& distance_type,
+                  int32_t dimension,
+                  int32_t total_count,
+                  JsonConfigFn customize_config) const {
+
+        CAPTURE(index_type, distance_type, dimension, total_count);
+        SECTION("Size") {
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+
+            auto vdpu_index = CreateIndex(index_type);
+            REQUIRE(vdpu_index.has_value());
+
+            auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
+            if (customize_config) {
+                customize_config(conf);
+            }
+
+            auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+            REQUIRE(train_status == knowhere::Status::success);
+
+            REQUIRE(vdpu_index.value().Size() > 0);
+        }
+    }
+
+    void TestCount(const std::string& index_type,
+                   const std::string& distance_type,
+                   int32_t dimension,
+                   int32_t total_count,
+                   JsonConfigFn customize_config) const {
+
+        CAPTURE(index_type, distance_type, dimension, total_count);
+        SECTION("Count") {
+            auto train_ds_ptr = GenVdpuDataSet(total_count, dimension, train_ds_seed);
+
+            auto vdpu_index = CreateIndex(index_type);
+            REQUIRE(vdpu_index.has_value());
+
+            auto conf = CreateBaseConfig(index_type, distance_type, dimension, total_count);
+            if (customize_config) {
+                customize_config(conf);
+            }
+
+            auto train_status = vdpu_index.value().Build(train_ds_ptr, conf);
+            REQUIRE(train_status == knowhere::Status::success);
+
+            REQUIRE(vdpu_index.value().Count() == total_count);
         }
     }
 };
