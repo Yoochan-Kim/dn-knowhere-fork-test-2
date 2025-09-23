@@ -62,6 +62,7 @@
 #include <faiss/IndexBinaryIVF.h>
 
 #include <faiss/vdpu/VdpuIndexHNSW.h>
+#include <faiss/vdpu/VdpuIndexNSW.h>
 #include <faiss/vdpu/VdpuIndexFlat.h>
 #include <faiss/vdpu/VdpuIndexIVFFlat.h>
 
@@ -1026,6 +1027,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
                 : dynamic_cast<const IndexHNSWPQCosine*>(idx)   ? fourcc("IHN7")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizer*>(idx)   ? fourcc("IHN6")
                 : dynamic_cast<const IndexHNSWProductResidualQuantizerCosine*>(idx)   ? fourcc("IHN5")
+                : dynamic_cast<const vdpu::VdpuIndexNSW*>(idx) ? fourcc("INSv")
                 : dynamic_cast<const vdpu::VdpuIndexHNSW*>(idx) ? fourcc("IHNv")
                                                                 : 0;
         FAISS_THROW_IF_NOT(h != 0);
@@ -1044,7 +1046,7 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         } else {
             write_index(idxhnsw->storage, f);
         }
-        if (h == fourcc("IHNv")) {
+        if (h == fourcc("IHNv") || h == fourcc("INSv")) {
             auto idx_vdpu_hnsw = dynamic_cast<const vdpu::VdpuIndexHNSW*>(idxhnsw);
             WRITE1(idx_vdpu_hnsw->vdpu_config.log_idset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
