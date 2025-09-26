@@ -146,11 +146,6 @@ std::vector<std::pair<std::size_t, float>> VdpuIndexIVFFlat::search_in_cluster(
     return results;
 }
 
-void VdpuIndexIVFFlat::reset() {
-    IndexIVFFlat::reset();
-    // Reset VDPU state if needed
-}
-
 /**
  * @brief Add all vectors from inverted lists to VDPU memory in ID-sorted order.
  *

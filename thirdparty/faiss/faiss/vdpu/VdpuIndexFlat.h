@@ -8,9 +8,9 @@
 namespace faiss::vdpu {
 
 class VdpuIndexFlat : public VdpuIndex<Index> {
-   public:
-    VdpuIndexFlat() : VdpuIndex<Index>(){};
+    using VdpuIndex<Index>::VdpuIndex;
 
+   public:
     explicit VdpuIndexFlat(
             idx_t dimension,
             MetricType metric = METRIC_L2,
@@ -28,7 +28,7 @@ class VdpuIndexFlat : public VdpuIndex<Index> {
             const SearchParameters* params = nullptr) const override;
 
     void reset() override;
-    
+
     void reconstruct(idx_t key, float* recons) const override;
 
    private:

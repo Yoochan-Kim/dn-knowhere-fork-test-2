@@ -21,14 +21,12 @@ struct SearchParametersHnswVdpu : knowhere::SearchParametersHNSWWrapper {
     bool use_all_candidates_for_search = false;
     bool use_minimum_index_of_neighbors = false;
     size_t minimum_count = 1000;
-
-    ~SearchParametersHnswVdpu() = default;
 };
 
 class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
-   public:
-    VdpuIndexHNSW() : VdpuIndex<IndexHNSW>(){};
+    using VdpuIndex<IndexHNSW>::VdpuIndex;
 
+   public:
     explicit VdpuIndexHNSW(
             int d,
             int M,
@@ -45,8 +43,6 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
             idx_t* labels,
             const SearchParameters* params = nullptr) const override;
 
-
-    void reset() override;
 
     std::vector<std::pair<size_t, float>> hnsw_search_single_query(
             const std::vector<float>& query_vector,

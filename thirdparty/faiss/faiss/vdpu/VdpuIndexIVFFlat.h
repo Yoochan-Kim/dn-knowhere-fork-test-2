@@ -18,10 +18,9 @@ namespace faiss::vdpu {
 struct DistanceComputer;
 
 class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
+    using VdpuIndex<IndexIVFFlat>::VdpuIndex;
 
    public:
-    VdpuIndexIVFFlat() : VdpuIndex<IndexIVFFlat>() {}
-
     explicit VdpuIndexIVFFlat(
             Index* quantizer,
             size_t d,
@@ -51,19 +50,15 @@ class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
             const IVFSearchParameters* params = nullptr,
             IndexIVFStats* ivf_stats = nullptr) const override;
 
-
-    void reset() override;
-
     void add_invlists_vectors_to_vdpu_mem(size_t vector_count, std::optional<size_t> start_idx = std::nullopt);
 
-private:
+   private:
     std::vector<std::pair<std::size_t, float>> search_in_cluster(
             const float* query,
             size_t query_dim,
             const idx_t* centroid_index,
             std::size_t centroid_index_size,
             std::size_t k) const;
-
 };
 
 } // namespace faiss::vdpu

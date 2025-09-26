@@ -109,11 +109,11 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
                 const std::vector<float>& query_vec,
                 const std::vector<std::size_t>& indices) const {
     std::vector<std::pair<std::size_t, float>> results;
-    for (std::size_t i = 0; i < indices.size(); ++i) {
+    for (const auto idx : indices) {
         std::vector<float> vector_i(index->d);
-        index->reconstruct(indices[i], vector_i.data());
+        index->reconstruct(idx, vector_i.data());
         results.push_back(std::make_pair(
-                indices[i],
+                idx,
                 calculate_distance_faiss(
                         query_vec.data(),
                         vector_i.data(),

@@ -81,12 +81,6 @@ void VdpuIndexHNSW::search(
             });
 }
 
-void VdpuIndexHNSW::reset() {
-    IndexHNSW::reset();
-
-    // Reset VDPU state if needed
-}
-
 // search 3 (formal HNSW::search)
 std::vector<std::pair<size_t, float>> VdpuIndexHNSW::
         hnsw_search_single_query(
@@ -187,7 +181,6 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
         const VdpuIndexParameters& params) const {
     std::priority_queue<std::pair<float, size_t>> top_candidates;
 
-    bool is_distance_based_stop = false;
     size_t ef_search = params.hnsw.ef_search;
 
     std::vector<bool> node_visited(storage->ntotal, false);
@@ -208,7 +201,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
     std::vector<size_t> vdpu_calculate_index;
     float accumulated_alpha = 0.0f;
 
-    while (candidates.size() > 0) {
+    while (!candidates.empty()) {
         if (params.hnsw.use_all_candidates_for_search) {
             vdpu_calculate_index = get_index_of_neighbors_from_all_candidates(
                     candidates,
@@ -272,7 +265,8 @@ std::vector<size_t> VdpuIndexHNSW::get_neighbors_index(
         const size_t node_id,
         const int search_level) const {
     std::vector<size_t> neighbors_index;
-    size_t begin, end;
+    size_t begin; 
+    size_t end;
     hnsw.neighbor_range(node_id, search_level, &begin, &end);
     for (size_t i = begin; i < end; ++i) {
         if (hnsw.neighbors[i] < 0) {
@@ -290,7 +284,8 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors(
         const VdpuIndexParameters& params,
         float& accumulated_alpha) const {
     std::vector<size_t> neighbors_index;
-    size_t begin, end;
+    size_t begin;
+    size_t end;
     hnsw.neighbor_range(node_id, search_level, &begin, &end);
     for (size_t i = begin; i < end; ++i) {
         if (hnsw.neighbors[i] < 0) {

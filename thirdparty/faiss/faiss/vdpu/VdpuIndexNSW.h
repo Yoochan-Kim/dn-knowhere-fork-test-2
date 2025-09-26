@@ -13,13 +13,11 @@
 namespace faiss::vdpu {
 
 class VdpuIndexNSW : public VdpuIndexHNSW {
+    using VdpuIndexHNSW::VdpuIndexHNSW;
+
    public:
-    VdpuIndexNSW() : VdpuIndexHNSW() {}
-
     explicit VdpuIndexNSW(int d, int M, MetricType metric, VdpuConfig config)
-            : VdpuIndexHNSW(d, M, metric, config) {}
-
-    ~VdpuIndexNSW() = default;
+            : VdpuIndexHNSW(d, M, metric, std::move(config)) {}
 
     void search(
             idx_t n,

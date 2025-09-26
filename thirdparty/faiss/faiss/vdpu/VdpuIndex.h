@@ -25,7 +25,8 @@ struct VdpuIndexParameters {
         std::size_t ef_search = 200;
         bool check_relative_distance = false;
         float k_alpha = 0.0f;
-    } hnsw;
+    };
+    Hnsw hnsw;
 };
 
 struct VdpuDeleter {
@@ -249,8 +250,7 @@ class VdpuIndex : public BaseIndex {
 
     void init_vdpu_engine() {
         // Check available FPGA cards
-        auto available_fpga = check_available_fpga_cards();
-        if (available_fpga.empty()) {
+        if (auto available_fpga = check_available_fpga_cards(); available_fpga.empty()) {
             std::cout << "[DEBUG][Warning] No VDPU cards available\n";
             return;
         }
