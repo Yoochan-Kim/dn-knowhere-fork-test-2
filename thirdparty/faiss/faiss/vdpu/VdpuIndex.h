@@ -223,7 +223,6 @@ class VdpuIndex : public BaseIndex {
     }
 
    private:
-
     // NOTE: temporary implementation (from F210Config)
     static constexpr uint64_t BANK_SIZE = 0x40000000; // 1GB per bank
     static constexpr size_t BANKS = 32;
@@ -232,12 +231,12 @@ class VdpuIndex : public BaseIndex {
     // Note(yoochan.kim) maximum thread count = 32*4 = 128 where Milvus has task thread pool which size is 32. 
     // TODO(yoochan.kim) we need to make global threadpool instead of creating threads every search call.
     static constexpr std::size_t kMaxThread = 4; 
-    
+
     bool is_vdpu_owner_;
     size_t vdpu_offset_;
     std::optional<size_t> vdpu_max_capacity_;
     std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
-    
+
     ::vdpu::IVDPU* get_vdpu_ptr() const {
         return std::visit([](const auto& ptr) -> ::vdpu::IVDPU* {
             using T = std::decay_t<decltype(ptr)>;
