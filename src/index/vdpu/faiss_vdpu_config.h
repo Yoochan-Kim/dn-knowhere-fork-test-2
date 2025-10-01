@@ -27,7 +27,7 @@ std::vector<size_t> parseVdpuCardIndices(const CFG_STRING& vdpu_card_index);
         faiss::vdpu::VdpuConfig config; \
         config.log_idset = false; \
         config.vdpu_sw_reset = vdpu_sw_reset.value(); \
-        config.vdpu_min_idset_size = 0; \
+        config.vdpu_min_idset_size = 32; \
         config.vdpu_card_index = parseVdpuCardIndices(vdpu_card_index); \
         return config; \
     }
