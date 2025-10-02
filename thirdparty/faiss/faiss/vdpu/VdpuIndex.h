@@ -229,7 +229,9 @@ class VdpuIndex : public BaseIndex {
     static constexpr size_t BANKS = 32;
     static constexpr uint64_t kTotalMemory = BANK_SIZE * BANKS; // 32GB total
 
-    static constexpr std::size_t kMaxThread = 64;
+    // Note(yoochan.kim) maximum thread count = 32*4 = 128 where Milvus has task thread pool which size is 32. 
+    // TODO(yoochan.kim) we need to make global threadpool instead of creating threads every search call.
+    static constexpr std::size_t kMaxThread = 4; 
     
     bool is_vdpu_owner_;
     size_t vdpu_offset_;
