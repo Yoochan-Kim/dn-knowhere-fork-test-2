@@ -21,6 +21,12 @@ VdpuDistanceComputer::VdpuDistanceComputer(
         : index(index), vdpu(vdpu), vdpu_offset_(offset) {
     query_buffer_.resize(index->d);
     vector_buffer_.resize(index->d);
+
+    // Get constraints from VDPU and extract batch size and max sort size
+    FAISS_THROW_IF_MSG(vdpu == nullptr, "VDPU pointer is null");
+    auto constraints = vdpu->getConstraints();
+    max_batch_size_ = constraints.max_idset_size;
+    max_sort_size_ = constraints.max_sort_size;
 }
 
 void VdpuDistanceComputer::set_query(const float* x) {
@@ -89,13 +95,13 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         return {};
     }
 
-    const std::size_t num_batches = (indices.size() + kBatchSize - 1) / kBatchSize;
+    const std::size_t num_batches = (indices.size() + max_batch_size_ - 1) / max_batch_size_;
     std::vector<std::pair<std::size_t, float>> all_results;
-    all_results.resize(std::min(kMaxVDPUSortSize * num_batches, indices.size()));
-    
+    all_results.resize(std::min(max_sort_size_ * num_batches, indices.size()));
+
     std::size_t result_count = 0;
-    for (std::size_t start_idx = 0; start_idx < indices.size(); start_idx += kBatchSize) {
-        const std::size_t end_idx = std::min(start_idx + kBatchSize, indices.size());
+    for (std::size_t start_idx = 0; start_idx < indices.size(); start_idx += max_batch_size_) {
+        const std::size_t end_idx = std::min(start_idx + max_batch_size_, indices.size());
         const std::size_t batch_size = end_idx - start_idx;
 
         std::vector<std::size_t> vdpu_batch_indices(indices.begin() + start_idx, indices.begin() + end_idx);

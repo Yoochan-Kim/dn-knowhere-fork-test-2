@@ -31,10 +31,11 @@ struct VdpuDistanceComputer : DistanceComputer {
 
     std::vector<float> query_buffer_;
     std::vector<float> vector_buffer_;
+
     size_t vdpu_offset_;
 
-    static constexpr std::size_t kBatchSize = 59000; // NOTE: temporary implementation (vdpu_config::kMaxLinkSize)
-    static constexpr std::size_t kMaxVDPUSortSize = 256; // NOTE: temporary implementation (vdpu_config::kMaxVDPUSortSize)
+    std::size_t max_batch_size_;
+    std::size_t max_sort_size_;
 
     // Constructor using polymorphism - works with any Index type
     VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t offset = 0);

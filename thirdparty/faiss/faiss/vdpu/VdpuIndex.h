@@ -53,9 +53,6 @@ class VdpuIndex : public BaseIndex {
               is_vdpu_owner_(true),
               vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(vdpu_max_capacity) {
-        if (!is_valid_capacity()) {
-            FAISS_THROW_MSG(get_capacity_error_message());
-        }
         init_vdpu();
     }
 
@@ -68,9 +65,6 @@ class VdpuIndex : public BaseIndex {
               vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(vdpu_max_capacity),
               vdpu_(vdpu) {
-        if (!is_valid_capacity()) {
-            FAISS_THROW_MSG(get_capacity_error_message());
-        }
         init_vdpu();
     }
 
@@ -80,7 +74,7 @@ class VdpuIndex : public BaseIndex {
               vdpu_config(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(0),
-              vdpu_max_capacity_(get_max_vectors(this->d)) {
+              vdpu_max_capacity_(std::nullopt) {
         init_vdpu();
     }
 
@@ -90,7 +84,7 @@ class VdpuIndex : public BaseIndex {
               vdpu_config(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(vdpu_offset_start),
-              vdpu_max_capacity_(get_max_vectors(this->d) - vdpu_offset_start) {
+              vdpu_max_capacity_(std::nullopt) {
         init_vdpu();
     }
 
@@ -99,17 +93,30 @@ class VdpuIndex : public BaseIndex {
     // constructor with no arguments is called first, and then init_vdpu() is
     // called to set up the VDPU engine.
     bool init_vdpu() {
-        // Note(yoochan.kim): For deserialization, set default capacity if not set
-        if (!vdpu_max_capacity_.has_value()) {
-            vdpu_max_capacity_ = get_max_vectors(this->d);
-        }
-
         if (is_vdpu_owner_) {
             FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
             init_vdpu_engine();
+        } else {
+            FAISS_THROW_IF_MSG(!is_vdpu_available(), "VDPU is not available");
+            load_vdpu_constraints();
         }
 
         FAISS_THROW_IF_MSG(!is_vdpu_available(), "VDPU is not available");
+
+        // Note(yoochan.kim): For deserialization or constructors without explicit capacity,
+        // set default capacity based on constraints, accounting for offset
+        if (!vdpu_max_capacity_.has_value()) {
+            size_t max_vectors = get_max_vectors();
+            if (vdpu_offset_ >= max_vectors) {
+                FAISS_THROW_MSG(get_offset_error_message());
+            }
+            vdpu_max_capacity_ = max_vectors - vdpu_offset_;
+        }
+
+        // Validate capacity after constraints are loaded
+        if (!is_valid_capacity()) {
+            FAISS_THROW_MSG(get_capacity_error_message());
+        }
 
         vdpu_distance_computer =
                 std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_offset_);
@@ -207,11 +214,9 @@ class VdpuIndex : public BaseIndex {
         }
     }
 
-    static constexpr size_t get_max_vectors(size_t dimension) {
-        if (dimension <= 0) {
-            FAISS_THROW_MSG("Invalid dimension: dimension must be positive");
-        }
-        return kTotalMemory / (dimension * sizeof(float));
+    size_t get_max_vectors() const {
+        FAISS_THROW_IF_MSG(this->d <= 0, "Invalid dimension: dimension must be positive");
+        return memory_size_ / (this->d * sizeof(float));
     }
 
     faiss::DistanceComputer* get_distance_computer() const override {
@@ -223,19 +228,19 @@ class VdpuIndex : public BaseIndex {
     }
 
    private:
-    // NOTE: temporary implementation (from F210Config)
-    static constexpr uint64_t BANK_SIZE = 0x40000000; // 1GB per bank
-    static constexpr size_t BANKS = 32;
-    static constexpr uint64_t kTotalMemory = BANK_SIZE * BANKS; // 32GB total
-
-    // Note(yoochan.kim) maximum thread count = 32*4 = 128 where Milvus has task thread pool which size is 32. 
-    // TODO(yoochan.kim) we need to make global threadpool instead of creating threads every search call.
-    static constexpr std::size_t kMaxThread = 4; 
-
     bool is_vdpu_owner_;
     size_t vdpu_offset_;
     std::optional<size_t> vdpu_max_capacity_;
     std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
+
+    size_t memory_size_ = 0;
+    std::vector<uint32_t> support_dims_;
+
+    // Note(yoochan.kim) maximum thread count = 32*4 = 128 where Milvus has task thread pool which size is 32.
+    // TODO(yoochan.kim) we need to make global threadpool instead of creating threads every search call.
+    // TODO(yoochan.kim): This will be replaced with value from vdpu constraints.max_threads
+    // TODO(yoochan.kim): std::size_t max_threads_;
+    static constexpr std::size_t kMaxThread = 4;
 
     ::vdpu::IVDPU* get_vdpu_ptr() const {
         return std::visit([](const auto& ptr) -> ::vdpu::IVDPU* {
@@ -249,6 +254,13 @@ class VdpuIndex : public BaseIndex {
         }, vdpu_);
     }
 
+    void load_vdpu_constraints() {
+        auto constraints = get_vdpu_ptr()->getConstraints();
+        memory_size_ = constraints.memory_size;
+        support_dims_ = constraints.support_dim;
+        // TODO(yoochan.kim): max_threads_ = constraints.max_threads;
+    }
+
     void init_vdpu_engine() {
         // Check available FPGA cards
         if (auto available_fpga = check_available_fpga_cards(); available_fpga.empty()) {
@@ -259,7 +271,7 @@ class VdpuIndex : public BaseIndex {
         // Check configuration validity
         if (!is_config_valid()) {
             FAISS_THROW_MSG("Invalid VDPU configuration: min_idset_size(" +
-                           std::to_string(vdpu_config.vdpu_min_idset_size) + ") is not valid");
+                          std::to_string(vdpu_config.vdpu_min_idset_size) + ") is not valid");
         }
 
         // Initialize VDPU interface
@@ -276,6 +288,9 @@ class VdpuIndex : public BaseIndex {
 
         FAISS_THROW_IF_MSG(!is_vdpu_available(), "Failed to initialize VDPU instance");
 
+        // Load constraints first to populate support_dims_
+        load_vdpu_constraints();
+
         // Check dimension support
         if (!is_dimension_supported()) {
             auto supported_dimensions = get_supported_dimensions_string();
@@ -291,7 +306,7 @@ class VdpuIndex : public BaseIndex {
             vdpu_ = std::shared_ptr<::vdpu::IVDPU>();
             FAISS_THROW_MSG(std::string(e.what()));
         }
-        
+
         std::cout << "[DEBUG] VDPU initialized successfully with dimension "
                   << this->d << " and is cosine: " << std::boolalpha
                   << is_similarity_metric(this->metric_type)
@@ -325,7 +340,7 @@ class VdpuIndex : public BaseIndex {
 
     std::string get_supported_dimensions_string() const {
         std::string result;
-        for (const auto& dim : get_vdpu_ptr()->getSupportedVectorDimensions()) {
+        for (const auto& dim : support_dims_) {
             if (!result.empty()) result += ", ";
             result += std::to_string(dim);
         }
@@ -333,8 +348,7 @@ class VdpuIndex : public BaseIndex {
     }
 
     bool is_dimension_supported() const {
-        const auto supported_dims = get_vdpu_ptr()->getSupportedVectorDimensions();
-        return std::find(supported_dims.begin(), supported_dims.end(), this->d) != supported_dims.end();
+        return std::find(support_dims_.begin(), support_dims_.end(), this->d) != support_dims_.end();
     }
 
     bool is_config_valid() const {
@@ -346,7 +360,7 @@ class VdpuIndex : public BaseIndex {
         // Note(yoochan.kim): Temporary implementation. Should be handled by VDPU driver later.
         // Current implementation assumes no separate interface for HBM usage.
         if (!vdpu_max_capacity_.has_value()) return false;
-        size_t max_vectors = get_max_vectors(this->d);
+        size_t max_vectors = get_max_vectors();
         return vdpu_offset_ + vdpu_max_capacity_.value() <= max_vectors;
     }
 
@@ -356,8 +370,15 @@ class VdpuIndex : public BaseIndex {
         return actual_start_idx + n <= vdpu_max_capacity_.value();
     }
 
+    std::string get_offset_error_message() const {
+        size_t max_vectors = get_max_vectors();
+        return "VDPU offset out of bounds. Offset: " +
+               std::to_string(vdpu_offset_) + ", Total capacity: " +
+               std::to_string(max_vectors);
+    }
+
     std::string get_capacity_error_message() const {
-        size_t max_vectors = get_max_vectors(this->d);
+        size_t max_vectors = get_max_vectors();
         size_t requested = vdpu_offset_ + vdpu_max_capacity_.value();
         return "VDPU out of memory. Tried to allocate " +
                std::to_string(requested) + " vectors (" +
