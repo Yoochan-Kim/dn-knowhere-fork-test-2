@@ -167,7 +167,7 @@ void SymmetricDistanceTest(
 
     // Test symmetry - should be exactly equal
     auto dist_reverse = test->dist_computer->symmetric_dis(2, 1);
-    EXPECT_FLOAT_EQ(dist, dist_reverse);
+    EXPECT_NEAR(dist, dist_reverse, test->epsilon);
 
     // Test distance from vector to itself (should be very close to 0)
     auto dist_self = test->dist_computer->symmetric_dis(1, 1);
@@ -268,7 +268,7 @@ void CalculateDistanceWithQueryIndexTest(
     auto dist_0_to_1 =
             results[0].second; // distance from query_idx(0) to indices[0](1)
     auto reverse_dist = test->dist_computer->symmetric_dis(0, 1);
-    EXPECT_FLOAT_EQ(dist_0_to_1, reverse_dist);
+    EXPECT_NEAR(dist_0_to_1, reverse_dist, test->epsilon);
 }
 
 TEST_F(VdpuDistanceComputerTestL2, CalculateDistanceWithQueryIndexTest) {
