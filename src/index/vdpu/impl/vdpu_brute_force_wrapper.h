@@ -2,7 +2,6 @@
 
 #include <faiss/Index.h>
 #include <faiss/impl/FaissAssert.h>
-#include <thread>
 #include <vector>
 #include <limits>
 
@@ -50,7 +49,7 @@ public:
 
         auto bf_search_needed = [bitset, k](const idx_t* local_ids) {
             if (bitset.empty()) return false;
-            
+
             size_t real_topk = 0;
             for (idx_t j = 0; j < k; ++j) {
                 if (local_ids[j] >= 0) ++real_topk;
@@ -58,53 +57,38 @@ public:
             return (real_topk < k && real_topk < bitset.size() - bitset.count());
         };
 
-        // NOTE(yoochan.kim): Pessimistic assumption - BF search is rarely needed
-        // Each thread checks its assigned queries and performs BF only when needed
-        constexpr std::size_t kMaxThread = 8; // TODO(yoochan.kim): Modify to retrieve from vdpu driver.
-        std::vector<std::thread> search_threads;
-        std::size_t query_size_per_thread = n / kMaxThread;
+        // NOTE(yoochan.kim): Use VdpuIndex's search_thread_dispatcher for consistent parallel processing
+        faiss::vdpu::VdpuIndexParameters search_params;
+        search_params.k = k;
+        search_params.sel = sel;
 
-        for (std::size_t i = 0; i < kMaxThread; ++i) {
-            std::size_t start_idx = i * query_size_per_thread;
-            std::size_t end_idx = start_idx + query_size_per_thread;
-            if (i == kMaxThread - 1) {
-                end_idx = n;
-            }
+        vdpu_index->search_thread_dispatcher(
+            n,
+            x,
+            distances,
+            labels,
+            search_params,
+            [&, k](const std::vector<float>& query_vector,
+                   const faiss::vdpu::VdpuIndexParameters& params,
+                   std::size_t query_idx) -> std::vector<std::pair<std::size_t, float>> {
+                idx_t* const local_ids = labels + query_idx * k;
 
-            search_threads.emplace_back([&, start_idx, end_idx]() {
-                for (std::size_t j = start_idx; j < end_idx; ++j) {
-                    idx_t* const local_ids = labels + j * k;
-                    float* const local_distances = distances + j * k;
-
-                    if (!bf_search_needed(local_ids)) {
-                        continue;
-                    }
-
-                    std::vector<float> query_vector(
-                        x + j * vdpu_index->d,
-                        x + (j + 1) * vdpu_index->d
-                    );
-                    
-                    auto distance_results = dis->calculate_distance(query_vector, valid_indices);
-                    
-                    idx_t results_count = std::min(k, static_cast<idx_t>(distance_results.size()));
-                    for (idx_t l = 0; l < results_count; ++l) {
-                        local_distances[l] = distance_results[l].second;
-                        local_ids[l] = static_cast<idx_t>(distance_results[l].first);
-                    }
-
-                    // NOTE(yoochan.kim): No need to fill leftovers with -1 since:
-                    // 1. BF finds >= HNSW results (full search vs approximation)
-                    // 2. Remaining slots already initialized to -1 by memset in faiss_hnsw.cc
+                if (!bf_search_needed(local_ids)) {
+                    return {}; // Skip BF search if not needed
                 }
-            });
-        }
 
-        for (auto& thread : search_threads) {
-            if (thread.joinable()) {
-                thread.join();
+                auto distance_results = dis->calculate_distance(query_vector, valid_indices);
+
+                // NOTE(yoochan.kim): No need to fill leftovers with -1 since:
+                // 1. BF finds >= HNSW results (full search vs approximation)
+                // 2. Remaining slots already initialized to -1 by memset in faiss_hnsw.cc
+
+                idx_t results_count = std::min(static_cast<idx_t>(k), static_cast<idx_t>(distance_results.size()));
+                distance_results.resize(results_count);
+
+                return distance_results;
             }
-        }
+        );
     }
 
     /// TODO(yoochan.kim): need to implement range_search later.

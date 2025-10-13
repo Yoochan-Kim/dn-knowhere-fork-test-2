@@ -3,6 +3,7 @@
 #include <faiss/Index.h>
 #include <faiss/impl/FaissAssert.h>
 #include <faiss/vdpu/VdpuConfig.h>
+#include <faiss/vdpu/VdpuThreadPoolManager.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
 
@@ -12,6 +13,8 @@
 #include <optional>
 #include <vector>
 #include <variant>
+
+#include "rt_utils/thread_pool.h"
 
 namespace faiss::vdpu{
 
@@ -122,6 +125,7 @@ class VdpuIndex : public BaseIndex {
         vdpu_distance_computer =
                 std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size, vdpu_offset_);
 
+        search_pool_ = VdpuThreadPoolManager::GetVdpuThreadPool(get_vdpu_ptr(), max_threads_);
         is_vdpu_initialized_ = true;
         return true;
     }
@@ -195,45 +199,31 @@ class VdpuIndex : public BaseIndex {
             const VdpuIndexParameters&,
             std::size_t
         >, "SearchFunction must have signature: std::vector<std::pair<std::size_t, float>>(const std::vector<float>&, const VdpuIndexParameters&, std::size_t)");
-        std::vector<std::thread> search_threads;
-        std::mutex result_write_mutex;
 
+        std::vector<std::future<void>> futures;
+        futures.reserve(num_queries);
 
-        std::size_t query_size_per_thread = num_queries / kMaxThread;
+        for (idx_t query_idx = 0; query_idx < num_queries; ++query_idx) {
+            futures.emplace_back(search_pool_->submit([this, &query_vectors, &search_function, &params, &distances_ptr, &labels_ptr, query_idx]() {
+                std::vector<float> query_vector(
+                        query_vectors + query_idx * this->d,
+                        query_vectors + (query_idx + 1) * this->d);
 
-        for (std::size_t thread_idx = 0; thread_idx < kMaxThread; ++thread_idx) {
-            std::size_t start_query_idx = thread_idx * query_size_per_thread;
-            std::size_t end_query_idx = start_query_idx + query_size_per_thread;
-            if (thread_idx == kMaxThread - 1) {
-                end_query_idx = num_queries;
-            }
+                auto result = search_function(query_vector, params, query_idx);
 
-            search_threads.emplace_back([this, &query_vectors, &search_function, &params, &result_write_mutex, &distances_ptr, &labels_ptr, start_query_idx, end_query_idx]() {
-                for (std::size_t query_idx = start_query_idx; query_idx < end_query_idx; ++query_idx) {
-                    std::vector<float> query_vector(
-                            query_vectors + query_idx * this->d,
-                            query_vectors + (query_idx + 1) * this->d);
-                    auto result = search_function(query_vector, params, query_idx);
-                    {
-                        std::lock_guard lock(result_write_mutex);
-                        for (std::size_t result_idx = 0; result_idx < result.size(); ++result_idx) {
-                            distances_ptr[query_idx * params.k + result_idx] = result[result_idx].second;
+                for (std::size_t result_idx = 0; result_idx < result.size(); ++result_idx) {
+                    distances_ptr[query_idx * params.k + result_idx] = result[result_idx].second;
 
-                            // Note(yoochan.kim): Implicit conversion from size_t to idx_t occurs here.
-                            // VDPU returns size_t type IDs (labels), but faiss requires idx_t (int64_t) as label type.
-                            // This conversion is currently unavoidable but requires discussion for future alignment.
-                            labels_ptr[query_idx * params.k + result_idx] = result[result_idx].first;
-                        }
-                    }
+                    // Note(yoochan.kim): Implicit conversion from size_t to idx_t occurs here.
+                    // VDPU returns size_t type IDs (labels), but faiss requires idx_t (int64_t) as label type.
+                    // This conversion is currently unavoidable but requires discussion for future alignment.
+                    labels_ptr[query_idx * params.k + result_idx] = result[result_idx].first;
                 }
-            });
+            }));
         }
 
-        // wait for all threads to finish
-        for (auto& thread : search_threads) {
-            if (thread.joinable()) {
-                thread.join();
-            }
+        for (auto& future : futures) {
+            future.get();
         }
     }
 
@@ -278,16 +268,12 @@ class VdpuIndex : public BaseIndex {
     size_t vdpu_offset_;
     VdpuConfig vdpu_config_;
     std::optional<size_t> vdpu_max_capacity_;
+    std::shared_ptr<rt_utils::ThreadPool> search_pool_;
     std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
 
     size_t memory_size_ = 0;
     std::vector<uint32_t> support_dims_;
-
-    // Note(yoochan.kim) maximum thread count = 32*4 = 128 where Milvus has task thread pool which size is 32.
-    // TODO(yoochan.kim) we need to make global threadpool instead of creating threads every search call.
-    // TODO(yoochan.kim): This will be replaced with value from vdpu constraints.max_threads
-    // TODO(yoochan.kim): std::size_t max_threads_;
-    static constexpr std::size_t kMaxThread = 4;
+    std::size_t max_threads_;
 
     ::vdpu::IVDPU* get_vdpu_ptr() const {
         return std::visit([](const auto& ptr) -> ::vdpu::IVDPU* {
@@ -305,7 +291,7 @@ class VdpuIndex : public BaseIndex {
         auto constraints = get_vdpu_ptr()->getConstraints();
         memory_size_ = constraints.memory_size;
         support_dims_ = constraints.support_dim;
-        // TODO(yoochan.kim): max_threads_ = constraints.max_threads;
+        max_threads_ = constraints.max_threads;
     }
 
     void init_vdpu_engine() {
