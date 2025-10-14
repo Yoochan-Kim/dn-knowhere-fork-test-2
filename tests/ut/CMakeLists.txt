@@ -29,6 +29,10 @@ else()
   list(REMOVE_ITEM KNOWHERE_UT_SRCS ${KNOWHERE_CLUSTER_TESTS})
 endif()
 
+# Always exclude VDPU tests from main test binary
+knowhere_file_glob(GLOB_RECURSE VDPU_TEST_FILES vdpu/*.cc)
+list(REMOVE_ITEM KNOWHERE_UT_SRCS ${VDPU_TEST_FILES})
+
 add_executable(knowhere_tests ${KNOWHERE_UT_SRCS})
 
 find_package(Catch2)
@@ -52,3 +56,7 @@ target_link_libraries(knowhere_tests PRIVATE
         atomic
         stdc++fs
         knowhere)
+
+if(WITH_VDPU)
+  add_subdirectory(vdpu)
+endif()

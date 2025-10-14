@@ -121,6 +121,8 @@ class KnowhereConan(ConanFile):
             self.requires("hdf5/1.14.0")
         if self.options.with_faiss_tests:
             self.requires("gtest/1.13.0")
+        if self.options.with_ut and self.options.with_vdpu:
+            self.requires("gtest/1.13.0")
 
     @property
     def _required_boost_components(self):

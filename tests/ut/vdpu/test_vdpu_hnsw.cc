@@ -1,5 +1,4 @@
 #include "vdpu_test_fixture.h"
-#include "catch2/generators/catch_generators.hpp"
 
 auto vdpu_hnsw_config = [](knowhere::Json& conf) {
     conf[knowhere::indexparam::HNSW_M] = 32;
@@ -10,88 +9,79 @@ auto vdpu_hnsw_config = [](knowhere::Json& conf) {
     conf[knowhere::indexparam::MINIMUM_COUNT] = 1000;
 };
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Index Registration", "[VDPU_HNSW][VDPU]") {
+struct VdpuHnswTestParams {
+    const char* distance_type;
+    int dimension;
+    int total_count;
+};
+
+class VdpuHnswTest : public VdpuTestFixture,
+                     public ::testing::WithParamInterface<VdpuHnswTestParams> {};
+
+TEST_F(VdpuTestFixture, VdpuHnswRegistration) {
     TestRegistration("VDPU_HNSW");
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Train", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestTrain("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Train) {
+    auto params = GetParam();
+    TestTrain("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Add", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestAdd("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Add) {
+    auto params = GetParam();
+    TestAdd("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Search", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestSearch("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Search) {
+    auto params = GetParam();
+    TestSearch("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Serialize", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestSerialize("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Serialize) {
+    auto params = GetParam();
+    TestSerialize("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW GetVectorByIds", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestGetVectorByIds("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, GetVectorByIds) {
+    auto params = GetParam();
+    TestGetVectorByIds("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Recall", "[VDPU_HNSW][VDPU]") {
+TEST_P(VdpuHnswTest, Recall) {
     const float kMinRecall = 0.95f;
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestRecall("VDPU_HNSW", distance_type, dimension, total_count, kMinRecall, vdpu_hnsw_config);
+    auto params = GetParam();
+    TestRecall("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, kMinRecall, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Type", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestType("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Type) {
+    auto params = GetParam();
+    TestType("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Dim", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestDim("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Dim) {
+    auto params = GetParam();
+    TestDim("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Size", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestSize("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Size) {
+    auto params = GetParam();
+    TestSize("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU HNSW Count", "[VDPU_HNSW][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestCount("VDPU_HNSW", distance_type, dimension, total_count, vdpu_hnsw_config);
+TEST_P(VdpuHnswTest, Count) {
+    auto params = GetParam();
+    TestCount("VDPU_HNSW", params.distance_type, params.dimension, params.total_count, vdpu_hnsw_config);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    VdpuHnswTests,
+    VdpuHnswTest,
+    ::testing::Values(
+        VdpuHnswTestParams{"L2", 512, 256},
+        VdpuHnswTestParams{"L2", 512, 1000},
+        VdpuHnswTestParams{"IP", 512, 256},
+        VdpuHnswTestParams{"IP", 512, 1000},
+        VdpuHnswTestParams{"COSINE", 512, 256},
+        VdpuHnswTestParams{"COSINE", 512, 1000}
+    )
+);

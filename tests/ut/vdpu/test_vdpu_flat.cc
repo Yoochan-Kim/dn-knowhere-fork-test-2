@@ -1,92 +1,83 @@
 #include "vdpu_test_fixture.h"
-#include "catch2/generators/catch_generators.hpp"
 
 auto vdpu_flat_config = [](knowhere::Json&) {
     // No additional parameters for VDPU_FLAT
 };
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Index Registration", "[VDPU_FLAT][VDPU]") {
+struct VdpuFlatTestParams {
+    const char* distance_type;
+    int dimension;
+    int total_count;
+};
+
+class VdpuFlatTest : public VdpuTestFixture,
+                     public ::testing::WithParamInterface<VdpuFlatTestParams> {};
+
+TEST_F(VdpuTestFixture, VdpuFlatRegistration) {
     TestRegistration("VDPU_FLAT");
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Train", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestTrain("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+// Parameterized tests
+TEST_P(VdpuFlatTest, Train) {
+    auto params = GetParam();
+    TestTrain("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Add", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestAdd("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Add) {
+    auto params = GetParam();
+    TestAdd("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Search", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestSearch("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Search) {
+    auto params = GetParam();
+    TestSearch("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Serialize", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestSerialize("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Serialize) {
+    auto params = GetParam();
+    TestSerialize("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT GetVectorByIds", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestGetVectorByIds("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, GetVectorByIds) {
+    auto params = GetParam();
+    TestGetVectorByIds("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Recall", "[VDPU_FLAT][VDPU]") {
+TEST_P(VdpuFlatTest, Recall) {
     const float kMinRecall = 1.0f;
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestRecall("VDPU_FLAT", distance_type, dimension, total_count, kMinRecall, vdpu_flat_config);
+    auto params = GetParam();
+    TestRecall("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, kMinRecall, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Type", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestType("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Type) {
+    auto params = GetParam();
+    TestType("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Dim", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestDim("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Dim) {
+    auto params = GetParam();
+    TestDim("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Size", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestSize("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Size) {
+    auto params = GetParam();
+    TestSize("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
 
-TEST_CASE_METHOD(VdpuTestFixture, "VDPU FLAT Count", "[VDPU_FLAT][VDPU]") {
-    auto distance_type = GENERATE("L2", "IP", "COSINE");
-    auto dimension = GENERATE(512);
-    auto total_count = GENERATE(256, 1000);
-
-    TestCount("VDPU_FLAT", distance_type, dimension, total_count, vdpu_flat_config);
+TEST_P(VdpuFlatTest, Count) {
+    auto params = GetParam();
+    TestCount("VDPU_FLAT", params.distance_type, params.dimension, params.total_count, vdpu_flat_config);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    VdpuFlatTests,
+    VdpuFlatTest,
+    ::testing::Values(
+        VdpuFlatTestParams{"L2", 512, 256},
+        VdpuFlatTestParams{"L2", 512, 1000},
+        VdpuFlatTestParams{"IP", 512, 256},
+        VdpuFlatTestParams{"IP", 512, 1000},
+        VdpuFlatTestParams{"COSINE", 512, 256},
+        VdpuFlatTestParams{"COSINE", 512, 1000}
+    )
+);
