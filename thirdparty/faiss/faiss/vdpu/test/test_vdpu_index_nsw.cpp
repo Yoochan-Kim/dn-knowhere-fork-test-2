@@ -53,7 +53,6 @@ class VdpuIndexNswSearchRecallTest
             faiss::vdpu::VdpuConfig vdpu_config;
             vdpu_config.vdpu_min_idset_size = VDPU_MIN_IDSET_SIZE;
             vdpu_config.vdpu_sw_reset = false;
-            vdpu_config.log_idset = true;
 
             index = std::make_unique<faiss::vdpu::VdpuIndexNSW>(
                     DIMENSION,

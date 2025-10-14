@@ -24,7 +24,6 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
         faiss::vdpu::VdpuConfig vdpu_config;
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
-        vdpu_config.log_idset = true;
 
         auto quantizer = std::make_unique<faiss::IndexFlat>(DIMENSION, faiss::METRIC_L2);
 

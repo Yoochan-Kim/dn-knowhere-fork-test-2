@@ -21,7 +21,6 @@ class VdpuDistanceComputerTest : public ::testing::Test {
             // Initialize VDPU configuration
             vdpu_config.vdpu_min_idset_size = 32;
             vdpu_config.vdpu_sw_reset = false;
-            vdpu_config.log_idset = true;
 
             if constexpr (USE_COSINE_DISTANCE) {
                 index = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
@@ -361,14 +360,13 @@ template <bool USE_COSINE_DISTANCE = false>
 class VdpuDistanceComputerOffsetTest : public ::testing::Test {
    public:
     void SetUp() override {
-        faiss::vdpu::VdpuConfig config;
-        config.vdpu_min_idset_size = 32;
-        config.vdpu_sw_reset = false;
-        config.log_idset = true;
+        faiss::vdpu::VdpuConfig vdpu_config;
+        vdpu_config.vdpu_min_idset_size = 32;
+        vdpu_config.vdpu_sw_reset = false;
 
         // Create owner index: offset=0, capacity=offset_capacity
         owner_index = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
-            0, offset_capacity, config, dimension,
+            0, offset_capacity, vdpu_config, dimension,
             USE_COSINE_DISTANCE ? faiss::METRIC_INNER_PRODUCT : faiss::METRIC_L2);
 
         if (!owner_index->is_vdpu_available()) {
@@ -381,7 +379,7 @@ class VdpuDistanceComputerOffsetTest : public ::testing::Test {
 
         // Create non-owner index with offset 100
         index_offset_100 = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
-            100, offset_capacity, config, weak_vdpu, dimension,
+            100, offset_capacity, vdpu_config, weak_vdpu, dimension,
             USE_COSINE_DISTANCE ? faiss::METRIC_INNER_PRODUCT : faiss::METRIC_L2);
     }
 

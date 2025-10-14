@@ -268,12 +268,6 @@ class VdpuIndex : public BaseIndex {
             return;
         }
 
-        // Check configuration validity
-        if (!is_config_valid()) {
-            FAISS_THROW_MSG("Invalid VDPU configuration: min_idset_size(" +
-                          std::to_string(vdpu_config.vdpu_min_idset_size) + ") is not valid");
-        }
-
         // Initialize VDPU interface
         ::vdpu::IVDPU* raw_vdpu = nullptr;
         try {
@@ -349,11 +343,6 @@ class VdpuIndex : public BaseIndex {
 
     bool is_dimension_supported() const {
         return std::find(support_dims_.begin(), support_dims_.end(), this->d) != support_dims_.end();
-    }
-
-    bool is_config_valid() const {
-        return vdpu_config.check_vdpu_work_condition(
-                vdpu_config.vdpu_min_idset_size);
     }
 
     bool is_valid_capacity() const {

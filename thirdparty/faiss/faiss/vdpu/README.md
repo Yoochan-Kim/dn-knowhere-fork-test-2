@@ -110,12 +110,9 @@ classDiagram
 5. **Configuration (`VdpuConfig`)**
    - Hardware configuration parameters
      * VDPU card selection and management (`vdpu_card_index`)
-     * ID set size limits (`vdpu_idset_limit`)
      * Minimum ID set size (`vdpu_min_idset_size`)
    - Runtime behavior control
      * Software reset option (`vdpu_sw_reset`)
-     * Logging and debugging options (`log_idset`)
-     * Work condition validation (`check_vdpu_work_condition`)
 
 6. **Test Suite (`test/`)**
    - Unit Tests (`test_vdpu_dis_com.cpp`)
@@ -228,4 +225,3 @@ python run_test.py --clean
 - Ensure sufficient system memory (minimum 4GB recommended)
 - Some tests may be skipped in environments without VDPU cards
 - Supports XDMA cards (index 0) or QDMA cards (index 100)
-- Hardware acceleration condition: `vdpu_min_idset_size <= idset_size <= vdpu_idset_limit`

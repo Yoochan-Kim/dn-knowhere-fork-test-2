@@ -21,7 +21,6 @@ struct VdpuIndexStressTest : public ::testing::Test {
         // Reset VDPU config for test isolation
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
-        vdpu_config.log_idset = false;
     }
 
     void TearDown() override {

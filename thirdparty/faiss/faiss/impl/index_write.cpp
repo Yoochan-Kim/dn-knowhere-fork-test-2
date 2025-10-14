@@ -597,7 +597,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         uint32_t h = fourcc("IxFv");
         WRITE1(h);
         write_index_header(idx, f);
-        WRITE1(idxf->vdpu_config.log_idset);
         WRITE1(idxf->vdpu_config.vdpu_sw_reset);
         WRITE1(idxf->vdpu_config.vdpu_min_idset_size);
         WRITEVECTOR(idxf->vdpu_config.vdpu_card_index);
@@ -873,7 +872,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         WRITE1(h);
         write_ivf_header(ivfl_vdpu, f);
         write_InvertedLists(ivfl_vdpu->invlists, f);
-        WRITE1(ivfl_vdpu->vdpu_config.log_idset);
         WRITE1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
         WRITE1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
         WRITEVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
@@ -1048,7 +1046,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         }
         if (h == fourcc("IHNv") || h == fourcc("INSv")) {
             auto idx_vdpu_hnsw = dynamic_cast<const vdpu::VdpuIndexHNSW*>(idxhnsw);
-            WRITE1(idx_vdpu_hnsw->vdpu_config.log_idset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
             WRITEVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);

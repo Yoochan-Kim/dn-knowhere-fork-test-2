@@ -10,7 +10,6 @@ class VdpuIndexTest : public ::testing::Test {
     void SetUp() override {
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
-        vdpu_config.log_idset = true;
         index = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
                 0, 10, vdpu_config, dimension);
     }
@@ -28,7 +27,6 @@ TEST_F(VdpuIndexTest, VdpuConfiguration) {
     const auto& config = index->vdpu_config;
     EXPECT_EQ(config.vdpu_min_idset_size, 32);
     EXPECT_EQ(config.vdpu_sw_reset, false);
-    EXPECT_EQ(config.log_idset, true);
 }
 
 TEST_F(VdpuIndexTest, AddVectorsToVdpuMemory) {
@@ -68,7 +66,6 @@ protected:
     void SetUp() override {
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
-        vdpu_config.log_idset = true;
     }
 
     faiss::vdpu::VdpuConfig vdpu_config;
@@ -112,7 +109,6 @@ protected:
     void SetUp() override {
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
-        vdpu_config.log_idset = true;
     }
 
     static constexpr int dimension = 512;

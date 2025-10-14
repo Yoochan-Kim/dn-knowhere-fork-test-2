@@ -900,7 +900,6 @@ Index* read_index(IOReader* f, int io_flags) {
     } else if (h == fourcc("IxFv")) {
         vdpu::VdpuIndexFlat* idxf = new vdpu::VdpuIndexFlat();
         read_index_header(idxf, f);
-        READ1(idxf->vdpu_config.log_idset);
         READ1(idxf->vdpu_config.vdpu_sw_reset);
         READ1(idxf->vdpu_config.vdpu_min_idset_size);
         READVECTOR(idxf->vdpu_config.vdpu_card_index);
@@ -1185,7 +1184,6 @@ Index* read_index(IOReader* f, int io_flags) {
         ivfl_vdpu->code_size = ivfl_vdpu->d * sizeof(float);
         read_InvertedLists(ivfl_vdpu, f, io_flags);
         
-        READ1(ivfl_vdpu->vdpu_config.log_idset);
         READ1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
         READ1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
         READVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
@@ -1438,7 +1436,6 @@ Index* read_index(IOReader* f, int io_flags) {
         }
         if (h == fourcc("IHNv") || h == fourcc("INSv")) {
             auto idx_vdpu_hnsw = dynamic_cast<vdpu::VdpuIndexHNSW*>(idxhnsw);
-            READ1(idx_vdpu_hnsw->vdpu_config.log_idset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
             READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
             READVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
