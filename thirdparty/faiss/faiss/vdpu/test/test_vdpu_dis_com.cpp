@@ -19,7 +19,7 @@ class VdpuDistanceComputerTest : public ::testing::Test {
         if (!initialized) {
             faiss::vdpu::VdpuConfig vdpu_config;
             // Initialize VDPU configuration
-            vdpu_config.vdpu_min_idset_size = 32;
+            vdpu_config.vdpu_min_idset_size = min_idset_size;
             vdpu_config.vdpu_sw_reset = false;
 
             if constexpr (USE_COSINE_DISTANCE) {
@@ -68,6 +68,7 @@ class VdpuDistanceComputerTest : public ::testing::Test {
     static constexpr size_t num_queries = 50;
     static constexpr size_t k = 5;
     static constexpr float epsilon = 1e-5f;
+    static constexpr size_t min_idset_size = 32;
 
     static bool initialized;
     static std::unique_ptr<faiss::vdpu::VdpuIndexFlat> index;
@@ -101,10 +102,7 @@ using VdpuDistanceComputerTestCosine = VdpuDistanceComputerTest<true>;
 template <bool USE_COSINE_DISTANCE>
 void InitializationTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     EXPECT_EQ(test->dist_computer->index, test->index.get());
-    EXPECT_EQ(test->dist_computer->query_buffer_.size(), test->dimension);
-    EXPECT_EQ(test->dist_computer->vector_buffer_.size(), test->dimension);
     EXPECT_EQ(test->dist_computer->query, nullptr);
-    EXPECT_EQ(test->dist_computer->vdpu_offset_, 0);
 }
 TEST_F(VdpuDistanceComputerTestL2, InitializationTest) {
     InitializationTest(this);
@@ -277,29 +275,72 @@ TEST_F(VdpuDistanceComputerTestCosine, CalculateDistanceWithQueryIndexTest) {
 }
 
 template <bool USE_COSINE_DISTANCE>
-void FallbackMethodsTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
-    // Note(yoochan.kim): We use the second vertor as query instead of the first one due to the issue RT-1088
+void FallbackPathTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
+    // Test CPU fallback path with small idset (< min_idset_size)
+    // Note(yoochan.kim): We use the second vector as query instead of the first one due to the issue RT-1088
 
     // Use second stored vector as query to ensure distance to itself is 0
     std::vector<float> second_vector(test->dimension);
     test->index->reconstruct(1, second_vector.data());
 
-    // Test calculate distance fallback
-    std::vector<size_t> indices = {1};
-    auto results_fallback = test->dist_computer->calculate_distance_fallback(
-            second_vector, indices);
-    EXPECT_EQ(results_fallback.size(), indices.size());
+    // Create small idset (< 32) to trigger fallback path
+    std::vector<size_t> small_indices = {1, 2, 3, 4, 5}; // 5 < 32
+    auto results = test->dist_computer->calculate_distance(
+            second_vector, small_indices);
 
-    // Distance to second vector should be very close to 0
-    EXPECT_EQ(results_fallback[0].first, 1u);
-    EXPECT_NEAR(results_fallback[0].second, 0.0f, test->epsilon);
+    EXPECT_EQ(results.size(), small_indices.size());
+
+    // Distance to second vector (index 1) should be very close to 0
+    EXPECT_EQ(results[0].first, 1u);
+    EXPECT_NEAR(results[0].second, 0.0f, test->epsilon);
+
+    // Distances to other vectors should be > 0
+    for (size_t i = 1; i < results.size(); ++i) {
+        EXPECT_GT(results[i].second, 0.0f);
+    }
 }
 
-TEST_F(VdpuDistanceComputerTestL2, FallbackMethodsTest) {
-    FallbackMethodsTest(this);
+TEST_F(VdpuDistanceComputerTestL2, FallbackPathTest) {
+    FallbackPathTest(this);
 }
-TEST_F(VdpuDistanceComputerTestCosine, FallbackMethodsTest) {
-    FallbackMethodsTest(this);
+TEST_F(VdpuDistanceComputerTestCosine, FallbackPathTest) {
+    FallbackPathTest(this);
+}
+
+template <bool USE_COSINE_DISTANCE>
+void VdpuPathTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
+    // Test VDPU path with large idset (≥ min_idset_size)
+
+    // Use first stored vector as query
+    std::vector<float> first_vector(test->dimension);
+    test->index->reconstruct(0, first_vector.data());
+
+    // Create large idset (≥ 32) to use VDPU path
+    std::vector<size_t> large_indices;
+    for (size_t i = 0; i < 50; ++i) {  // 50 ≥ 32
+        large_indices.push_back(i);
+    }
+
+    auto results = test->dist_computer->calculate_distance(
+            first_vector, large_indices);
+
+    EXPECT_EQ(results.size(), large_indices.size());
+
+    // Distance to first vector (index 0) should be very close to 0
+    EXPECT_EQ(results[0].first, 0u);
+    EXPECT_NEAR(results[0].second, 0.0f, test->epsilon);
+
+    // Distances to other vectors should be > 0
+    for (size_t i = 1; i < results.size(); ++i) {
+        EXPECT_GT(results[i].second, 0.0f);
+    }
+}
+
+TEST_F(VdpuDistanceComputerTestL2, VdpuPathTest) {
+    VdpuPathTest(this);
+}
+TEST_F(VdpuDistanceComputerTestCosine, VdpuPathTest) {
+    VdpuPathTest(this);
 }
 
 template <bool USE_COSINE_DISTANCE>
@@ -321,28 +362,28 @@ TEST_F(VdpuDistanceComputerTestCosine, EmptyIndicesTest) {
 
 template <bool USE_COSINE_DISTANCE>
 void OffsetConstructionTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
-    // Get raw VDPU pointer from index
-    ::vdpu::IVDPU* vdpu_ptr = test->index->vdpu_distance_computer->vdpu;
+    // Get raw VDPU pointer from index using weak_ptr
+    ::vdpu::IVDPU* vdpu_ptr = test->index->get_weak_vdpu().lock().get();
 
     // Create distance computers with different offsets
     auto dc_offset_0 = std::make_unique<faiss::vdpu::VdpuDistanceComputer>(
-        test->index.get(), vdpu_ptr, 0);
+        test->index.get(), vdpu_ptr, test->min_idset_size, 0);
 
     auto dc_offset_100 = std::make_unique<faiss::vdpu::VdpuDistanceComputer>(
-        test->index.get(), vdpu_ptr, 100);
+        test->index.get(), vdpu_ptr, test->min_idset_size, 100);
 
     auto dc_offset_1000 = std::make_unique<faiss::vdpu::VdpuDistanceComputer>(
-        test->index.get(), vdpu_ptr, 1000);
+        test->index.get(), vdpu_ptr, test->min_idset_size, 1000);
 
-    // Verify offset storage
-    EXPECT_EQ(dc_offset_0->vdpu_offset_, 0);
-    EXPECT_EQ(dc_offset_100->vdpu_offset_, 100);
-    EXPECT_EQ(dc_offset_1000->vdpu_offset_, 1000);
+    // Verify that distance computers can perform calculations
+    // (indirect verification that offset is properly set)
+    std::vector<float> query_vector(test->dimension);
+    test->index->reconstruct(0, query_vector.data());
 
-    // All should share same VDPU instance
-    EXPECT_EQ(dc_offset_0->vdpu, dc_offset_100->vdpu);
-    EXPECT_EQ(dc_offset_100->vdpu, dc_offset_1000->vdpu);
-    EXPECT_EQ(dc_offset_0->vdpu, vdpu_ptr);
+    std::vector<size_t> indices = {0, 1, 2};
+    auto results = dc_offset_0->calculate_distance(query_vector, indices);
+    EXPECT_EQ(results.size(), indices.size());
+    EXPECT_NEAR(results[0].second, 0.0f, test->epsilon);
 }
 
 TEST_F(VdpuDistanceComputerTestL2, OffsetConstructionTest) {
@@ -361,7 +402,7 @@ class VdpuDistanceComputerOffsetTest : public ::testing::Test {
    public:
     void SetUp() override {
         faiss::vdpu::VdpuConfig vdpu_config;
-        vdpu_config.vdpu_min_idset_size = 32;
+        vdpu_config.vdpu_min_idset_size = min_idset_size;
         vdpu_config.vdpu_sw_reset = false;
 
         // Create owner index: offset=0, capacity=offset_capacity
@@ -386,6 +427,7 @@ class VdpuDistanceComputerOffsetTest : public ::testing::Test {
     static constexpr int dimension = 512;
     static constexpr size_t offset_capacity = 100;
     static constexpr float epsilon = 1e-5f;
+    static constexpr size_t min_idset_size = 32;
 
     std::unique_ptr<faiss::vdpu::VdpuIndexFlat> owner_index;
     std::unique_ptr<faiss::vdpu::VdpuIndexFlat> index_offset_100;

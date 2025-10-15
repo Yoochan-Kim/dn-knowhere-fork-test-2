@@ -26,26 +26,14 @@ using idx_t = faiss::idx_t;
  */
 struct VdpuDistanceComputer : DistanceComputer {
     const Index* index;
-    ::vdpu::IVDPU* vdpu; // non-owning pointer
     const float* query = nullptr;  // query vector pointer
 
-    std::vector<float> query_buffer_;
-    std::vector<float> vector_buffer_;
-
-    size_t vdpu_offset_;
-
-    std::size_t max_batch_size_;
-    std::size_t max_sort_size_;
-
     // Constructor using polymorphism - works with any Index type
-    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t offset = 0);
+    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t min_idset_size, size_t offset = 0);
     void set_query(const float* x) override;
     float operator()(idx_t i) override;
     float symmetric_dis(idx_t i, idx_t j) override;
 
-    std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
-            const std::vector<float>& query_vec,
-            const std::vector<std::size_t>& indices) const;
     std::vector<std::pair<std::size_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
             const std::vector<std::size_t>& indices);
@@ -57,6 +45,27 @@ struct VdpuDistanceComputer : DistanceComputer {
     std::vector<std::pair<std::size_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
             const size_t& index);
+
+private:
+    ::vdpu::IVDPU* vdpu_; // non-owning pointer
+
+    std::vector<float> query_buffer_;
+    std::vector<float> vector_buffer_;
+
+    size_t vdpu_offset_;
+    size_t vdpu_min_idset_size_;
+
+    std::size_t max_batch_size_;
+    std::size_t max_sort_size_;
+
+    std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
+            const std::vector<float>& query_vec,
+            const std::vector<std::size_t>& indices) const;
+    std::vector<std::pair<std::size_t, float>> calculate_distance_vdpu_batch(
+            const std::vector<float>& query_vec,
+            const std::vector<std::size_t>& indices,
+            size_t start_idx,
+            size_t end_idx);
 
     float calculate_distance_faiss(
             const float* vec1,

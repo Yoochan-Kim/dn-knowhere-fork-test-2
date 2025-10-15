@@ -7,6 +7,7 @@
 #include <faiss/impl/FaissAssert.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 
+#include <rt_utils/build_config.h>
 #include <vdpu_interface.h>
 
 #include <cstddef>
@@ -17,16 +18,21 @@ namespace faiss::vdpu {
 VdpuDistanceComputer::VdpuDistanceComputer(
         const Index* index,
         ::vdpu::IVDPU* vdpu,
+        size_t min_idset_size,
         size_t offset)
-        : index(index), vdpu(vdpu), vdpu_offset_(offset) {
+        : index(index), vdpu_(vdpu), vdpu_min_idset_size_(min_idset_size), vdpu_offset_(offset) {
     query_buffer_.resize(index->d);
     vector_buffer_.resize(index->d);
 
     // Get constraints from VDPU and extract batch size and max sort size
-    FAISS_THROW_IF_MSG(vdpu == nullptr, "VDPU pointer is null");
-    auto constraints = vdpu->getConstraints();
+    FAISS_THROW_IF_MSG(vdpu_ == nullptr, "VDPU pointer is null");
+    auto constraints = vdpu_->getConstraints();
     max_batch_size_ = constraints.max_idset_size;
     max_sort_size_ = constraints.max_sort_size;
+
+    if constexpr (rt_utils::BuildConfig::kDev) {
+        std::cout << "[DEBUG][VdpuDistanceComputer] DEV mode enabled - CPU fallback on VDPU errors\n";
+    }
 }
 
 void VdpuDistanceComputer::set_query(const float* x) {
@@ -37,7 +43,7 @@ void VdpuDistanceComputer::set_query(const float* x) {
 }
 
 float VdpuDistanceComputer::operator()(idx_t i) {
-    if (vdpu == nullptr || index == nullptr || i < 0 || query == nullptr) {
+    if (vdpu_ == nullptr || index == nullptr || i < 0 || query == nullptr) {
         return std::numeric_limits<float>::infinity();
     }
 
@@ -51,7 +57,7 @@ float VdpuDistanceComputer::operator()(idx_t i) {
 }
 
 float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
-    if (vdpu == nullptr || index == nullptr || i < 0 || j < 0) {
+    if (vdpu_ == nullptr || index == nullptr || i < 0 || j < 0) {
         return std::numeric_limits<float>::infinity();
     }
 
@@ -67,32 +73,16 @@ float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
 }
 
 std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
-        calculate_distance_fallback(
-                const std::vector<float>& query_vec,
-                const std::vector<std::size_t>& indices) const {
-    std::vector<std::pair<std::size_t, float>> results;
-    for (const auto idx : indices) {
-        std::vector<float> vector_i(index->d);
-        index->reconstruct(idx, vector_i.data());
-        results.push_back(std::make_pair(
-                idx,
-                calculate_distance_faiss(
-                        query_vec.data(),
-                        vector_i.data(),
-                        index->d,
-                        is_similarity_metric(index->metric_type))));
-    }
-    return results;
-}
-
-std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance(
                 const std::vector<float>& query_vec,
                 const std::vector<std::size_t>& indices) {
     if (indices.empty()) {
-        std::cout
-                << "[DEBUG][Warning] VDPU distance calculation returned empty results, \n";
+        std::cout << "[DEBUG][Warning] VDPU distance calculation returned empty results,\n";
         return {};
+    }
+
+    if (indices.size() < vdpu_min_idset_size_) {
+        return calculate_distance_fallback(query_vec, indices);
     }
 
     const std::size_t num_batches = (indices.size() + max_batch_size_ - 1) / max_batch_size_;
@@ -102,37 +92,17 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
     std::size_t result_count = 0;
     for (std::size_t start_idx = 0; start_idx < indices.size(); start_idx += max_batch_size_) {
         const std::size_t end_idx = std::min(start_idx + max_batch_size_, indices.size());
-        const std::size_t batch_size = end_idx - start_idx;
 
-        std::vector<std::size_t> vdpu_batch_indices(indices.begin() + start_idx, indices.begin() + end_idx);
-        if (vdpu_offset_ > 0) {
-            for (auto& idx : vdpu_batch_indices) {
-                idx += vdpu_offset_;
-            }
-        }
+        auto results = calculate_distance_vdpu_batch(query_vec, indices, start_idx, end_idx);
 
-        std::vector<std::pair<std::size_t, float>> results;
-        try {
-            results = vdpu->calculate_distance(query_vec, vdpu_batch_indices);
-            if (results.empty()) {
-                throw std::system_error(std::make_error_code(std::errc::io_error), "VDPU returned empty result");
-            }
-        } catch (const std::system_error& e) {
-            std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
-                      << e.what() << ", falling back to CPU calculation\n";
-
-            const std::vector<std::size_t> original_batch(indices.begin() + start_idx, indices.begin() + end_idx);
-            results = calculate_distance_fallback(query_vec, original_batch);
-        }
-        
         std::copy(results.begin(), results.end(), all_results.begin() + result_count);
         result_count += results.size();
     }
-    
+
     // NOTE(yoochan.kim): idset(indices) has duplicated ids, so result_count can be less than indices.size()
     all_results.resize(result_count);
 
-    std::sort(all_results.begin(), all_results.end(), 
+    std::sort(all_results.begin(), all_results.end(),
               [](const auto& a, const auto& b) { return a.second < b.second; });
 
     return all_results;
@@ -158,6 +128,58 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
                 const std::size_t& target_index) {
     std::vector<std::size_t> indices{target_index + vdpu_offset_};
     return calculate_distance(query_vec, indices);
+}
+
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
+        calculate_distance_fallback(
+                const std::vector<float>& query_vec,
+                const std::vector<std::size_t>& indices) const {
+    std::vector<std::pair<std::size_t, float>> results;
+    for (const auto idx : indices) {
+        std::vector<float> vector_i(index->d);
+        index->reconstruct(idx, vector_i.data());
+        results.push_back(std::make_pair(
+                idx,
+                calculate_distance_faiss(
+                        query_vec.data(),
+                        vector_i.data(),
+                        index->d,
+                        is_similarity_metric(index->metric_type))));
+    }
+    return results;
+}
+
+std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
+        calculate_distance_vdpu_batch(
+                const std::vector<float>& query_vec,
+                const std::vector<std::size_t>& indices,
+                size_t start_idx,
+                size_t end_idx) {
+    std::vector<std::size_t> vdpu_batch_indices(indices.begin() + start_idx, indices.begin() + end_idx);
+    if (vdpu_offset_ > 0) {
+        for (auto& idx : vdpu_batch_indices) {
+            idx += vdpu_offset_;
+        }
+    }
+
+    std::vector<std::pair<std::size_t, float>> results;
+    try {
+        results = vdpu_->calculate_distance(query_vec, vdpu_batch_indices);
+        if (results.empty()) {
+            throw std::system_error(std::make_error_code(std::errc::io_error), "VDPU returned empty result");
+        }
+    } catch (const std::system_error& e) {
+        if constexpr (rt_utils::BuildConfig::kDev) {
+            std::cout << "[DEBUG][Warning] VDPU distance calculation failed: "
+                      << e.what() << ", falling back to CPU calculation\n";
+
+            const std::vector<std::size_t> original_batch(indices.begin() + start_idx, indices.begin() + end_idx);
+            results = calculate_distance_fallback(query_vec, original_batch);
+        } else {
+            FAISS_THROW_MSG("VDPU distance calculation failed: " + std::string(e.what()));
+        }
+    }
+    return results;
 }
 
 float VdpuDistanceComputer::calculate_distance_faiss(

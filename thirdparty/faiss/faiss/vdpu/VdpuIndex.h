@@ -119,7 +119,7 @@ class VdpuIndex : public BaseIndex {
         }
 
         vdpu_distance_computer =
-                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_offset_);
+                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config.vdpu_min_idset_size, vdpu_offset_);
         return is_vdpu_available();
     }
 
@@ -224,7 +224,7 @@ class VdpuIndex : public BaseIndex {
         // This follows the pattern of other Index implementations
         // Note(taejun): Also, sonarqube suggests to avoid returning a raw pointer,
         // but in this case, we follow the existing pattern in Faiss for compatibility.
-        return new VdpuDistanceComputer(this, get_vdpu_ptr(), vdpu_offset_);
+        return new VdpuDistanceComputer(this, get_vdpu_ptr(), vdpu_config.vdpu_min_idset_size, vdpu_offset_);
     }
 
    private:
