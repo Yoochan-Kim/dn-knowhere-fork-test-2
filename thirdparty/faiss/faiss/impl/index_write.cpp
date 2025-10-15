@@ -597,9 +597,10 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         uint32_t h = fourcc("IxFv");
         WRITE1(h);
         write_index_header(idx, f);
-        WRITE1(idxf->vdpu_config.vdpu_sw_reset);
-        WRITE1(idxf->vdpu_config.vdpu_min_idset_size);
-        WRITEVECTOR(idxf->vdpu_config.vdpu_card_index);
+        auto cfg = idxf->get_vdpu_config();
+        WRITE1(cfg.vdpu_sw_reset);
+        WRITE1(cfg.vdpu_min_idset_size);
+        WRITEVECTOR(cfg.vdpu_card_index);
         WRITEVECTOR(idxf->vectors);
     } else if (const IndexLSH* idxl = dynamic_cast<const IndexLSH*>(idx)) {
         uint32_t h = fourcc("IxHe");
@@ -872,9 +873,10 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         WRITE1(h);
         write_ivf_header(ivfl_vdpu, f);
         write_InvertedLists(ivfl_vdpu->invlists, f);
-        WRITE1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
-        WRITE1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
-        WRITEVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
+        auto cfg = ivfl_vdpu->get_vdpu_config();
+        WRITE1(cfg.vdpu_sw_reset);
+        WRITE1(cfg.vdpu_min_idset_size);
+        WRITEVECTOR(cfg.vdpu_card_index);
     } else if (
             const IndexIVFFlat* ivfl_2 =
                     dynamic_cast<const IndexIVFFlat*>(idx)) {
@@ -1046,9 +1048,10 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         }
         if (h == fourcc("IHNv") || h == fourcc("INSv")) {
             auto idx_vdpu_hnsw = dynamic_cast<const vdpu::VdpuIndexHNSW*>(idxhnsw);
-            WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
-            WRITE1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
-            WRITEVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
+            auto cfg = idx_vdpu_hnsw->get_vdpu_config();
+            WRITE1(cfg.vdpu_sw_reset);
+            WRITE1(cfg.vdpu_min_idset_size);
+            WRITEVECTOR(cfg.vdpu_card_index);
         }
     } else if (const IndexNSG* idxnsg = dynamic_cast<const IndexNSG*>(idx)) {
         uint32_t h = dynamic_cast<const IndexNSGFlat*>(idx) ? fourcc("INSf")

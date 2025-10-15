@@ -900,9 +900,11 @@ Index* read_index(IOReader* f, int io_flags) {
     } else if (h == fourcc("IxFv")) {
         vdpu::VdpuIndexFlat* idxf = new vdpu::VdpuIndexFlat();
         read_index_header(idxf, f);
-        READ1(idxf->vdpu_config.vdpu_sw_reset);
-        READ1(idxf->vdpu_config.vdpu_min_idset_size);
-        READVECTOR(idxf->vdpu_config.vdpu_card_index);
+        vdpu::VdpuConfig cfg;
+        READ1(cfg.vdpu_sw_reset);
+        READ1(cfg.vdpu_min_idset_size);
+        READVECTOR(cfg.vdpu_card_index);
+        idxf->configure_vdpu_before_init(cfg, true);
         READVECTOR(idxf->vectors);
         idxf->init_vdpu();
         idxf->add_vectors_to_vdpu_mem(idxf->ntotal, idxf->vectors.data(), 0);
@@ -1183,11 +1185,11 @@ Index* read_index(IOReader* f, int io_flags) {
         read_ivf_header(ivfl_vdpu, f);
         ivfl_vdpu->code_size = ivfl_vdpu->d * sizeof(float);
         read_InvertedLists(ivfl_vdpu, f, io_flags);
-        
-        READ1(ivfl_vdpu->vdpu_config.vdpu_sw_reset);
-        READ1(ivfl_vdpu->vdpu_config.vdpu_min_idset_size);
-        READVECTOR(ivfl_vdpu->vdpu_config.vdpu_card_index);
-
+        vdpu::VdpuConfig cfg;
+        READ1(cfg.vdpu_sw_reset);
+        READ1(cfg.vdpu_min_idset_size);
+        READVECTOR(cfg.vdpu_card_index);
+        ivfl_vdpu->configure_vdpu_before_init(cfg, true); // TODO(yoochan.kim): VdpuIndexIVFFlat will use VdpuIndexFlat as its quantizer.
         ivfl_vdpu->init_vdpu();
         ivfl_vdpu->add_invlists_vectors_to_vdpu_mem(ivfl_vdpu->ntotal, 0);
         idx = ivfl_vdpu;
@@ -1436,9 +1438,11 @@ Index* read_index(IOReader* f, int io_flags) {
         }
         if (h == fourcc("IHNv") || h == fourcc("INSv")) {
             auto idx_vdpu_hnsw = dynamic_cast<vdpu::VdpuIndexHNSW*>(idxhnsw);
-            READ1(idx_vdpu_hnsw->vdpu_config.vdpu_sw_reset);
-            READ1(idx_vdpu_hnsw->vdpu_config.vdpu_min_idset_size);
-            READVECTOR(idx_vdpu_hnsw->vdpu_config.vdpu_card_index);
+            vdpu::VdpuConfig cfg;
+            READ1(cfg.vdpu_sw_reset);
+            READ1(cfg.vdpu_min_idset_size);
+            READVECTOR(cfg.vdpu_card_index);
+            idx_vdpu_hnsw->configure_vdpu_before_init(cfg, true);
             idx_vdpu_hnsw->init_vdpu();
             auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);
             FAISS_THROW_IF_NOT_MSG(storage, "VdpuIndexHNSW requires IndexFlat storage");

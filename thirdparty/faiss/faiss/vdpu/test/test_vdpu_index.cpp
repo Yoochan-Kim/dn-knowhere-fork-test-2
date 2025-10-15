@@ -24,7 +24,7 @@ TEST_F(VdpuIndexTest, VdpuInitialization) {
 }
 
 TEST_F(VdpuIndexTest, VdpuConfiguration) {
-    const auto& config = index->vdpu_config;
+    const auto& config = index->get_vdpu_config();
     EXPECT_EQ(config.vdpu_min_idset_size, 32);
     EXPECT_EQ(config.vdpu_sw_reset, false);
 }

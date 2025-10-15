@@ -40,16 +40,15 @@ struct VdpuDeleter {
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
    public:
-    VdpuConfig vdpu_config;
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
 
-    VdpuIndex() : BaseIndex(), vdpu_config(), is_vdpu_owner_(true),
+    VdpuIndex() : BaseIndex(), vdpu_config_(), is_vdpu_owner_(true),
                   vdpu_offset_(0), vdpu_max_capacity_(std::nullopt) {}
 
     template <typename... Args>
     explicit VdpuIndex(size_t vdpu_offset_start, size_t vdpu_max_capacity, VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config(std::move(config)),
+              vdpu_config_(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(vdpu_max_capacity) {
@@ -60,7 +59,7 @@ class VdpuIndex : public BaseIndex {
     explicit VdpuIndex(size_t vdpu_offset_start, size_t vdpu_max_capacity, VdpuConfig config,
                       std::weak_ptr<::vdpu::IVDPU> vdpu, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config(std::move(config)),
+              vdpu_config_(std::move(config)),
               is_vdpu_owner_(false),
               vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(vdpu_max_capacity),
@@ -71,7 +70,7 @@ class VdpuIndex : public BaseIndex {
     template <typename... Args>
     explicit VdpuIndex(VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config(std::move(config)),
+              vdpu_config_(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(0),
               vdpu_max_capacity_(std::nullopt) {
@@ -81,7 +80,7 @@ class VdpuIndex : public BaseIndex {
     template <typename... Args>
     explicit VdpuIndex(size_t vdpu_offset_start, VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config(std::move(config)),
+              vdpu_config_(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(std::nullopt) {
@@ -93,8 +92,10 @@ class VdpuIndex : public BaseIndex {
     // constructor with no arguments is called first, and then init_vdpu() is
     // called to set up the VDPU engine.
     bool init_vdpu() {
+        FAISS_THROW_IF_MSG(is_vdpu_initialized_, "VDPU already initialized");
+
         if (is_vdpu_owner_) {
-            FAISS_THROW_IF_MSG(is_vdpu_available(), "VDPU already initialized");
+            FAISS_THROW_IF_MSG(is_vdpu_available() , "VDPU is already available");
             init_vdpu_engine();
         } else {
             FAISS_THROW_IF_MSG(!is_vdpu_available(), "VDPU is not available");
@@ -119,8 +120,31 @@ class VdpuIndex : public BaseIndex {
         }
 
         vdpu_distance_computer =
-                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config.vdpu_min_idset_size, vdpu_offset_);
-        return is_vdpu_available();
+                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size, vdpu_offset_);
+
+        is_vdpu_initialized_ = true;
+        return true;
+    }
+
+    bool configure_vdpu_before_init(
+            VdpuConfig config,
+            bool is_owner,
+            size_t vdpu_offset_start = 0,
+            std::optional<size_t> vdpu_max_capacity = std::nullopt,
+            std::weak_ptr<::vdpu::IVDPU> shared_vdpu = {}) {
+        FAISS_THROW_IF_MSG(is_vdpu_initialized_, "Cannot configure after VDPU is initialized");
+
+        vdpu_config_ = std::move(config);
+        is_vdpu_owner_ = is_owner;
+        vdpu_offset_ = vdpu_offset_start;
+        vdpu_max_capacity_ = vdpu_max_capacity;
+
+        if (!is_owner) {
+            FAISS_THROW_IF_MSG(shared_vdpu.expired(), "VDPU reference is invalid");
+            vdpu_ = shared_vdpu;
+        }
+
+        return true;
     }
 
     bool is_vdpu_available() const {
@@ -144,6 +168,10 @@ class VdpuIndex : public BaseIndex {
         } catch (const std::exception& e) {
             FAISS_THROW_MSG("Failed to add vectors to VDPU memory: " + std::string(e.what()));
         }
+    }
+
+    VdpuConfig get_vdpu_config() const {
+        return vdpu_config_;
     }
 
     std::weak_ptr<::vdpu::IVDPU> get_weak_vdpu() const {
@@ -224,12 +252,36 @@ class VdpuIndex : public BaseIndex {
         // This follows the pattern of other Index implementations
         // Note(taejun): Also, sonarqube suggests to avoid returning a raw pointer,
         // but in this case, we follow the existing pattern in Faiss for compatibility.
-        return new VdpuDistanceComputer(this, get_vdpu_ptr(), vdpu_config.vdpu_min_idset_size, vdpu_offset_);
+        return new VdpuDistanceComputer(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size, vdpu_offset_);
+    }
+
+    void transfer_vdpu_ownership_to(VdpuIndex& target) {
+        FAISS_THROW_IF_MSG(!is_vdpu_owner_, "Cannot transfer ownership from non-owner");
+        FAISS_THROW_IF_MSG(target.is_vdpu_owner_, "Target already owns VDPU");
+
+        auto shared_vdpu = std::visit([](auto& ptr) -> std::shared_ptr<::vdpu::IVDPU> {
+            using T = std::decay_t<decltype(ptr)>;
+            if constexpr (std::is_same_v<T, std::shared_ptr<::vdpu::IVDPU>>) {
+                return ptr;
+            }
+            return nullptr;
+        }, vdpu_);
+
+        FAISS_THROW_IF_MSG(!shared_vdpu, "Failed to extract shared_ptr from owner");
+
+        // Transfer ownership
+        vdpu_ = std::weak_ptr<::vdpu::IVDPU>(shared_vdpu);
+        is_vdpu_owner_ = false;
+
+        target.vdpu_ = shared_vdpu;
+        target.is_vdpu_owner_ = true;
     }
 
    private:
     bool is_vdpu_owner_;
+    bool is_vdpu_initialized_ = false;
     size_t vdpu_offset_;
+    VdpuConfig vdpu_config_;
     std::optional<size_t> vdpu_max_capacity_;
     std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
 
@@ -271,9 +323,9 @@ class VdpuIndex : public BaseIndex {
         // Initialize VDPU interface
         ::vdpu::IVDPU* raw_vdpu = nullptr;
         try {
-            raw_vdpu = vdpu_config.vdpu_card_index.empty()
-                ? &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_sw_reset)
-                : &::vdpu::IVDPU::getInstance(vdpu_config.vdpu_card_index, vdpu_config.vdpu_sw_reset);
+            raw_vdpu = vdpu_config_.vdpu_card_index.empty()
+                ? &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_sw_reset)
+                : &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_card_index, vdpu_config_.vdpu_sw_reset);
         } catch (const std::system_error& e) {
             FAISS_THROW_MSG("Failed to get VDPU instance: " + std::string(e.what()));
         }
@@ -318,7 +370,7 @@ class VdpuIndex : public BaseIndex {
                     std::string(e.what()));
         }
 
-        for (auto target_vdpu_index : vdpu_config.vdpu_card_index) {
+        for (auto target_vdpu_index : vdpu_config_.vdpu_card_index) {
             if (std::find(
                         available_fpga.begin(),
                         available_fpga.end(),
