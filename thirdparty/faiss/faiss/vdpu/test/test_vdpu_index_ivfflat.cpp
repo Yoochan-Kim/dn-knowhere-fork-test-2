@@ -13,11 +13,11 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
    protected:
     // Essential test parameters
     static constexpr int DIMENSION = 512;
-    static constexpr size_t NLIST = 64;
+    static constexpr size_t NLIST = 16;
     static constexpr size_t NUM_TRAIN_VECTORS = 1000;
     static constexpr size_t NUM_VECTORS = 500;
-    static constexpr size_t NUM_QUERIES = 10;
-    static constexpr size_t K = 5;
+    static constexpr size_t NUM_QUERIES = 100;
+    static constexpr size_t K = 10;
     static constexpr float MIN_RECALL_THRESHOLD = 0.95f;
 
     void SetUp() override {
