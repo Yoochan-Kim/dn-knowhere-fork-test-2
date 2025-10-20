@@ -247,7 +247,7 @@ template <bool USE_COSINE_DISTANCE>
 void CalculateDistanceWithQueryIndexTest(
         VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     size_t query_idx = 0;
-    std::vector<size_t> indices = {1, 2};
+    std::vector<size_t> indices = {0, 1};
     auto results = test->dist_computer->calculate_distance(query_idx, indices);
 
     EXPECT_EQ(results.size(), indices.size());
@@ -257,12 +257,16 @@ void CalculateDistanceWithQueryIndexTest(
         EXPECT_EQ(results[i].first, indices[i]);
         // All distances should be > 0 since we're comparing to different
         // vectors
-        EXPECT_GT(results[i].second, 0.0f);
+        if (i == 0) {
+            EXPECT_NEAR(results[i].second, 0.0f, test->epsilon);
+        } else {
+            EXPECT_GT(results[i].second, 0.0f);
+        }
     }
 
     // Test consistency: distance from 0 to 1 should equal distance from 1 to 0
     auto dist_0_to_1 =
-            results[0].second; // distance from query_idx(0) to indices[0](1)
+            results[1].second; // distance from query_idx(0) to indices[0](1)
     auto reverse_dist = test->dist_computer->symmetric_dis(0, 1);
     EXPECT_NEAR(dist_0_to_1, reverse_dist, test->epsilon);
 }

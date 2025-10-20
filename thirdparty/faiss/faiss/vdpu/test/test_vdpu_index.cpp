@@ -23,6 +23,39 @@ TEST_F(VdpuIndexTest, VdpuInitialization) {
     EXPECT_TRUE(index->is_vdpu_available());
 }
 
+TEST_F(VdpuIndexTest, OffsetOutOfBounds) {
+    // Test that offset >= max_vectors triggers offset error message
+    size_t max_vectors = index->get_max_vectors();
+    index.reset();
+
+    // Try to create index with offset >= max_vectors
+    // Use constructor without explicit capacity to trigger offset check
+    EXPECT_THROW({
+        index = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
+            max_vectors, vdpu_config, dimension);
+    }, faiss::FaissException);
+}
+
+TEST_F(VdpuIndexTest, CapacityExceedsMemory) {
+    // Test that offset + capacity > max_vectors triggers capacity error message
+    size_t max_vectors = index->get_max_vectors();
+    index.reset();
+
+    // Try to create index with offset + capacity > max_vectors
+    size_t offset = max_vectors / 2;
+    size_t capacity = max_vectors - offset + 1; // 1 more than available
+
+    EXPECT_THROW({
+        index = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
+            offset, capacity, vdpu_config, dimension);
+    }, faiss::FaissException);
+}
+
+TEST_F(VdpuIndexTest, VdpuDefaultConstructor) {
+    EXPECT_NO_THROW(index = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>());
+    EXPECT_NO_THROW(index->configure_vdpu_before_init(vdpu_config, true));
+}
+
 TEST_F(VdpuIndexTest, VdpuConfiguration) {
     const auto& config = index->get_vdpu_config();
     EXPECT_EQ(config.vdpu_min_idset_size, 32);

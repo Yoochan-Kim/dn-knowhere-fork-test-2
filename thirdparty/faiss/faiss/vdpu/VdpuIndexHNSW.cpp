@@ -40,6 +40,11 @@ VdpuIndexParameters VdpuIndexHNSW::setup_search_parameters(
             vdpu_params.hnsw.check_relative_distance =
                     search_parameter.check_relative_distance;
             vdpu_params.hnsw.k_alpha = search_parameter.kAlpha;
+            vdpu_params.hnsw.use_all_candidates_for_search =
+                    search_parameter.use_all_candidates_for_search;
+            vdpu_params.hnsw.use_minimum_index_of_neighbors =
+                    search_parameter.use_minimum_index_of_neighbors;
+            vdpu_params.hnsw.minimum_count = search_parameter.minimum_count;
         } else {
             vdpu_params.hnsw.ef_search = hnsw.efSearch;
             vdpu_params.hnsw.check_relative_distance = hnsw.check_relative_distance;
@@ -337,36 +342,6 @@ std::vector<size_t> VdpuIndexHNSW::get_index_of_neighbors_from_all_candidates(
                 neighbors_index.end());
     }
     return all_neighbors_index;
-}
-
-std::vector<size_t> VdpuIndexHNSW::get_index_of_next_hop_neighbors(
-        const std::vector<size_t>& vdpu_calculate_index,
-        const int search_level,
-        std::vector<bool>& is_calculated,
-        std::vector<bool>& is_visited,
-        const size_t last_hop_start_index,
-        const VdpuIndexParameters& params,
-        float& accumulated_alpha) const {
-    std::vector<size_t> next_hop_neighbors_index;
-    for (size_t i = last_hop_start_index; i < vdpu_calculate_index.size();
-         ++i) {
-        size_t current_index = vdpu_calculate_index[i];
-        if (is_visited[current_index]) {
-            continue;
-        }
-        is_visited[current_index] = true;
-        auto neighbors_index = get_index_of_neighbors(
-                current_index,
-                search_level,
-                is_calculated,
-                params,
-                accumulated_alpha);
-        next_hop_neighbors_index.insert(
-                next_hop_neighbors_index.end(),
-                neighbors_index.begin(),
-                neighbors_index.end());
-    }
-    return next_hop_neighbors_index;
 }
 
 std::vector<size_t> VdpuIndexHNSW::

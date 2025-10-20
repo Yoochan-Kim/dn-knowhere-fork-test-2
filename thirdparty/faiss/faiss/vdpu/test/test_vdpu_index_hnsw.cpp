@@ -278,7 +278,7 @@ INSTANTIATE_TEST_SUITE_P(
                 TestParameters{false, false, true, 500},     // Use minimum index, medium threshold
                 TestParameters{false, false, true, 1000},    // Use minimum index, large threshold
                 TestParameters{false, false, false, 1000},   // No minimum index, large threshold
-                
+
                 // Cosine similarity tests
                 TestParameters{true, false, false, 0},       // Default settings
                 TestParameters{true, true, false, 0},        // Use all candidates
@@ -288,3 +288,73 @@ INSTANTIATE_TEST_SUITE_P(
                 TestParameters{true, false, false, 1000}     // No minimum index, large threshold
         ));
 
+/**
+ * Non-parameterized test fixture for VDPU HNSW tests
+ * Used for tests that don't need parameter variations
+ */
+class VdpuIndexHnswTest : public ::testing::Test {
+protected:
+    static constexpr int DIMENSION = 512;
+    static constexpr int HNSW_M = 32;
+    static constexpr size_t NUM_VECTORS = 5000;
+    static constexpr size_t NUM_QUERIES = 50;
+    static constexpr size_t K = 5;
+    static constexpr size_t EF_SEARCH = 200;
+    static constexpr int VDPU_MIN_IDSET_SIZE = 32;
+    static constexpr int RANDOM_SEED = 47;
+
+    void SetUp() override {
+        faiss::vdpu::VdpuConfig vdpu_config;
+        vdpu_config.vdpu_min_idset_size = VDPU_MIN_IDSET_SIZE;
+        vdpu_config.vdpu_sw_reset = false;
+
+        index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(
+                DIMENSION,
+                HNSW_M,
+                faiss::METRIC_L2,
+                vdpu_config);
+
+        if (!index->is_vdpu_available()) {
+            GTEST_SKIP() << "VDPU not available";
+        }
+
+        test_vectors = rt_utils::normed_vector_gen<float>(
+                DIMENSION, NUM_VECTORS, RANDOM_SEED);
+        query_vectors = rt_utils::normed_vector_gen<float>(
+                DIMENSION, NUM_QUERIES, RANDOM_SEED);
+
+        index->add(NUM_VECTORS, test_vectors.data());
+    }
+
+    void TearDown() override {
+        if (index) {
+            index.reset();
+        }
+    }
+
+    std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> index;
+    std::vector<float> test_vectors;
+    std::vector<float> query_vectors;
+};
+
+/**
+ * Test upper beam parameter
+ */
+TEST_F(VdpuIndexHnswTest, UpperBeamTest) {
+    std::vector<faiss::idx_t> result_labels(K * NUM_QUERIES);
+    std::vector<float> result_distances(K * NUM_QUERIES);
+    faiss::vdpu::SearchParametersHnswVdpu search_params;
+    search_params.efSearch = EF_SEARCH;
+
+    index->hnsw.upper_beam = 2;
+
+    EXPECT_NO_THROW({
+        index->search(
+                NUM_QUERIES,
+                query_vectors.data(),
+                K,
+                result_distances.data(),
+                result_labels.data(),
+                &search_params);
+    });
+}

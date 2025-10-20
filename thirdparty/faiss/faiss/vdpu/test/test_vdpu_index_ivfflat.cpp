@@ -177,3 +177,10 @@ TEST_F(VdpuIndexIVFFlatTest, RecallTest) {
             << "Test recall: " << test_recall
             << " (nprobe=16) - Expected at least " << MIN_RECALL_THRESHOLD;
 }
+
+TEST_F(VdpuIndexIVFFlatTest, AddInvlistsToVdpuMem) {
+    // Note(taejun): Currently add_invlists_vectors_to_vdpu_mem is only used when deserializing
+    // a VdpuIndexIVFFlat index. The functionality of this function will be tested by knowhere unit tests.
+    // Here we just check that the function can be called without errors.
+    EXPECT_NO_THROW(index->add_invlists_vectors_to_vdpu_mem(index->ntotal));
+}

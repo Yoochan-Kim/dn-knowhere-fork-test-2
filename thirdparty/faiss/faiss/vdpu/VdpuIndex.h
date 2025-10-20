@@ -176,12 +176,7 @@ class VdpuIndex : public BaseIndex {
 
     std::weak_ptr<::vdpu::IVDPU> get_weak_vdpu() const {
         return std::visit([](const auto& ptr) -> std::weak_ptr<::vdpu::IVDPU> {
-            using T = std::decay_t<decltype(ptr)>;
-            if constexpr (std::is_same_v<T, std::shared_ptr<::vdpu::IVDPU>>) {
-                return ptr;
-            } else {
-                return ptr;
-            }
+            return ptr;
         }, vdpu_);
     }
 
