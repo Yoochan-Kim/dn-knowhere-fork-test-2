@@ -904,7 +904,12 @@ Index* read_index(IOReader* f, int io_flags) {
         READ1(cfg.vdpu_sw_reset);
         READ1(cfg.vdpu_min_idset_size);
         READVECTOR(cfg.vdpu_card_index);
-        idxf->configure_vdpu_before_init(cfg, true);
+        size_t vdpu_offset;
+        size_t vdpu_capacity_raw;
+        READ1(vdpu_offset);
+        READ1(vdpu_capacity_raw);
+        vdpu::VdpuCapacity vdpu_capacity = (vdpu_capacity_raw == 0) ? vdpu::AUTO_CAPACITY: vdpu::VdpuCapacity{vdpu_capacity_raw};
+        idxf->configure_vdpu_before_init(cfg, true, vdpu_offset, vdpu_capacity);
         READVECTOR(idxf->vectors);
         idxf->init_vdpu();
         idxf->add_vectors_to_vdpu_mem(idxf->ntotal, idxf->vectors.data(), 0);
@@ -1189,8 +1194,23 @@ Index* read_index(IOReader* f, int io_flags) {
         READ1(cfg.vdpu_sw_reset);
         READ1(cfg.vdpu_min_idset_size);
         READVECTOR(cfg.vdpu_card_index);
-        ivfl_vdpu->configure_vdpu_before_init(cfg, true); // TODO(yoochan.kim): VdpuIndexIVFFlat will use VdpuIndexFlat as its quantizer.
+        size_t vdpu_offset;
+        size_t vdpu_capacity_raw;
+        READ1(vdpu_offset);
+        READ1(vdpu_capacity_raw);
+        vdpu::VdpuCapacity vdpu_capacity = (vdpu_capacity_raw == 0) ? vdpu::AUTO_CAPACITY: vdpu::VdpuCapacity{vdpu_capacity_raw};
+
+        // quantizer must be VdpuIndexFlat with VDPU already initialized
+        auto* vdpu_quantizer = dynamic_cast<vdpu::VdpuIndexFlat*>(ivfl_vdpu->quantizer);
+        FAISS_THROW_IF_MSG(!vdpu_quantizer, "VdpuIndexIVFFlat quantizer must be VdpuIndexFlat");
+        FAISS_THROW_IF_MSG(!vdpu_quantizer->is_vdpu_available(), "VdpuIndexFlat quantizer must have VDPU initialized");
+
+        // Share VDPU from quantizer
+        auto shared_vdpu = vdpu_quantizer->get_weak_vdpu();
+        ivfl_vdpu->configure_vdpu_before_init(cfg, false, vdpu_offset, vdpu_capacity, shared_vdpu);
         ivfl_vdpu->init_vdpu();
+        vdpu_quantizer->transfer_vdpu_ownership_to(*ivfl_vdpu);
+
         ivfl_vdpu->add_invlists_vectors_to_vdpu_mem(ivfl_vdpu->ntotal, 0);
         idx = ivfl_vdpu;
     } else if (h == fourcc("IwFl")) {
@@ -1442,7 +1462,12 @@ Index* read_index(IOReader* f, int io_flags) {
             READ1(cfg.vdpu_sw_reset);
             READ1(cfg.vdpu_min_idset_size);
             READVECTOR(cfg.vdpu_card_index);
-            idx_vdpu_hnsw->configure_vdpu_before_init(cfg, true);
+            size_t vdpu_offset;
+            size_t vdpu_capacity_raw;
+            READ1(vdpu_offset);
+            READ1(vdpu_capacity_raw);
+            vdpu::VdpuCapacity vdpu_capacity = (vdpu_capacity_raw == 0) ? vdpu::AUTO_CAPACITY: vdpu::VdpuCapacity{vdpu_capacity_raw};
+            idx_vdpu_hnsw->configure_vdpu_before_init(cfg, true, vdpu_offset, vdpu_capacity);
             idx_vdpu_hnsw->init_vdpu();
             auto storage = dynamic_cast<IndexFlat*>(idxhnsw->storage);
             FAISS_THROW_IF_NOT_MSG(storage, "VdpuIndexHNSW requires IndexFlat storage");

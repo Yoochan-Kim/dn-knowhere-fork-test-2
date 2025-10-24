@@ -601,6 +601,10 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         WRITE1(cfg.vdpu_sw_reset);
         WRITE1(cfg.vdpu_min_idset_size);
         WRITEVECTOR(cfg.vdpu_card_index);
+        size_t vdpu_offset = idxf->get_vdpu_offset();
+        size_t vdpu_capacity = idxf->get_vdpu_capacity().value_or(0);
+        WRITE1(vdpu_offset);
+        WRITE1(vdpu_capacity);
         WRITEVECTOR(idxf->vectors);
     } else if (const IndexLSH* idxl = dynamic_cast<const IndexLSH*>(idx)) {
         uint32_t h = fourcc("IxHe");
@@ -877,6 +881,10 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         WRITE1(cfg.vdpu_sw_reset);
         WRITE1(cfg.vdpu_min_idset_size);
         WRITEVECTOR(cfg.vdpu_card_index);
+        size_t vdpu_offset = ivfl_vdpu->get_vdpu_offset();
+        size_t vdpu_capacity = ivfl_vdpu->get_vdpu_capacity().value_or(0);
+        WRITE1(vdpu_offset);
+        WRITE1(vdpu_capacity);
     } else if (
             const IndexIVFFlat* ivfl_2 =
                     dynamic_cast<const IndexIVFFlat*>(idx)) {
@@ -1052,6 +1060,10 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
             WRITE1(cfg.vdpu_sw_reset);
             WRITE1(cfg.vdpu_min_idset_size);
             WRITEVECTOR(cfg.vdpu_card_index);
+            size_t vdpu_offset = idx_vdpu_hnsw->get_vdpu_offset();
+            size_t vdpu_capacity = idx_vdpu_hnsw->get_vdpu_capacity().value_or(0);
+            WRITE1(vdpu_offset);
+            WRITE1(vdpu_capacity);
         }
     } else if (const IndexNSG* idxnsg = dynamic_cast<const IndexNSG*>(idx)) {
         uint32_t h = dynamic_cast<const IndexNSGFlat*>(idx) ? fourcc("INSf")

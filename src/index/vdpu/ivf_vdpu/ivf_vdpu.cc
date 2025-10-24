@@ -1,8 +1,7 @@
-#include "faiss/IndexFlat.h"
 #include "faiss/impl/AuxIndexStructures.h"
 #include "faiss/index_io.h"
 #include "faiss/vdpu/VdpuIndexIVFFlat.h"
-#include "faiss/IndexFlatElkan.h"
+#include "faiss/vdpu/VdpuIndexFlat.h"
 #include "ivf_vdpu_config.h"
 #include "io/memory_io.h"
 #include "knowhere/index/index_node.h"
@@ -30,10 +29,6 @@ MatchNlist(int64_t size, int64_t nlist) {
     return nlist;
 }
 
-std::unique_ptr<faiss::IndexFlat>
-to_index_flat(std::unique_ptr<faiss::IndexFlat>&& index) {
-    return std::make_unique<faiss::IndexFlat>(std::move(*index));
-}
 }
 
 template <typename DataType>
@@ -61,20 +56,18 @@ class IvfVdpuIndexNode : public IndexNode {
         auto rows = dataset->GetRows();
         auto nlist = MatchNlist(rows, ivf_cfg.nlist.value());
         
-        const bool use_elkan = ivf_cfg.use_elkan.value_or(true);
-        
-        // Note(yoochan.kim): Elkan k-means for better recall (slower but more accurate clustering), 
-        // is_cosine=false for quantizer. Same as in ivf.cc
+        // Note(yoochan.kim): Use VdpuIndexFlat as quantizer for VDPU acceleration
+        // This enables centroid search to be accelerated by VDPU as well
+        // We can imolement Elkan algotithm later if needed
         // See JIRA: https://dnotitia.atlassian.net/browse/RT-988?focusedCommentId=16741
-        std::unique_ptr<faiss::IndexFlat> quantizer =
-            std::make_unique<faiss::IndexFlatElkan>(dim, metric.value(), false, use_elkan);
-        
+        auto quantizer = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
+            0, nlist, ivf_cfg.getVdpuConfig(), dim, metric.value());
+
         index_ = std::make_unique<faiss::vdpu::VdpuIndexIVFFlat>(
             quantizer.get(), dim, nlist, metric.value(), ivf_cfg.getVdpuConfig());
-        
+
         index_->train(rows, (const float*)dataset->GetTensor());
-        
-        quantizer = to_index_flat(std::move(quantizer));
+
         index_->quantizer = quantizer.release();
         index_->own_fields = true;
         index_->make_direct_map(true);
@@ -180,7 +173,7 @@ class IvfVdpuIndexNode : public IndexNode {
         }
 
         auto ivf_index = dynamic_cast<faiss::IndexIVF*>(index_.get());
-        auto ivf_quantizer = dynamic_cast<faiss::IndexFlat*>(ivf_index->quantizer);
+        auto ivf_quantizer = dynamic_cast<faiss::vdpu::VdpuIndexFlat*>(ivf_index->quantizer);
 
         int64_t dim = ivf_index->d;
         int64_t nlist = ivf_index->nlist;
@@ -196,7 +189,7 @@ class IvfVdpuIndexNode : public IndexNode {
             auto node_num = index_->invlists->list_size(i);
             auto node_id_codes = sids->get();
 
-            auto centroid_vec = ivf_quantizer->get_xb() + i * dim;
+            auto centroid_vec = ivf_quantizer->vectors.data() + i * dim;
 
             meta.AddCluster(i, node_id_codes, node_num, centroid_vec, dim);
         }
