@@ -46,6 +46,9 @@ using VdpuCapacity = std::optional<size_t>;
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
    public:
+    template<typename OtherBaseIndex>
+    friend class VdpuIndex;
+
     std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
 
     VdpuIndex() : BaseIndex(), vdpu_config_(), is_vdpu_owner_(true),
@@ -240,7 +243,8 @@ class VdpuIndex : public BaseIndex {
         return new VdpuDistanceComputer(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size, vdpu_offset_);
     }
 
-    void transfer_vdpu_ownership_to(VdpuIndex& target) {
+    template<typename OtherBaseIndex>
+    void transfer_vdpu_ownership_to(VdpuIndex<OtherBaseIndex>& target) {
         FAISS_THROW_IF_MSG(!is_vdpu_owner_, "Cannot transfer ownership from non-owner");
         FAISS_THROW_IF_MSG(target.is_vdpu_owner_, "Target already owns VDPU");
 

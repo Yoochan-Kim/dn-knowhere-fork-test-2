@@ -16,17 +16,20 @@
 namespace faiss::vdpu {
 
 struct DistanceComputer;
+class VdpuIndexFlat;
 
 class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
     using VdpuIndex<IndexIVFFlat>::VdpuIndex;
 
    public:
     explicit VdpuIndexIVFFlat(
-            Index* quantizer,
+            VdpuIndexFlat* quantizer,
             size_t d,
             size_t nlist,
             MetricType metric,
             VdpuConfig config);
+
+    void train(idx_t n, const float* x) override;
 
     void add(idx_t n, const float* x) override;
 

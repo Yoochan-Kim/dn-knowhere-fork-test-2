@@ -1,12 +1,10 @@
 #include <faiss/IndexFlat.h>
 #include <faiss/vdpu/VdpuConfig.h>
 #include <faiss/vdpu/VdpuIndexIVFFlat.h>
+#include <faiss/vdpu/VdpuIndexFlat.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <gtest/gtest.h>
 #include <rt_utils/utils.h>
-
-#include <algorithm>
-#include <iomanip>
 #include <vector>
 
 class VdpuIndexIVFFlatTest : public ::testing::Test {
@@ -25,7 +23,8 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
 
-        auto quantizer = std::make_unique<faiss::IndexFlat>(DIMENSION, faiss::METRIC_L2);
+        auto quantizer = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
+            0, NLIST, vdpu_config, DIMENSION, faiss::METRIC_L2);
 
         index = std::make_unique<faiss::vdpu::VdpuIndexIVFFlat>(
                 quantizer.get(), DIMENSION, NLIST, faiss::METRIC_L2, vdpu_config);

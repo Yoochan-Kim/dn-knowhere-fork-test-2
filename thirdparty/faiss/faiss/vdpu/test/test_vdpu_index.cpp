@@ -29,10 +29,9 @@ TEST_F(VdpuIndexTest, OffsetOutOfBounds) {
     index.reset();
 
     // Try to create index with offset >= max_vectors
-    // Use constructor without explicit capacity to trigger offset check
     EXPECT_THROW({
         index = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
-            max_vectors, vdpu_config, dimension);
+            max_vectors, faiss::vdpu::AUTO_CAPACITY, vdpu_config, dimension);
     }, faiss::FaissException);
 }
 

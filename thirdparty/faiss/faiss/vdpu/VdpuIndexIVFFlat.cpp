@@ -10,13 +10,42 @@
 namespace faiss::vdpu {
 
 VdpuIndexIVFFlat::VdpuIndexIVFFlat(
-        Index* quantizer,
+        VdpuIndexFlat* quantizer,
         std::size_t d,
         std::size_t nlist,
         MetricType metric,
         VdpuConfig config)
-        : VdpuIndex<IndexIVFFlat>(std::move(config), quantizer, d, nlist, metric) {
-    // VDPU initialization is handled by the base class
+        : VdpuIndex<IndexIVFFlat>(
+                nlist,                                 // vdpu_offset_start
+                AUTO_CAPACITY,                         // auto capacity for IVF data
+                config,                                // VdpuConfig
+                quantizer->get_weak_vdpu(),            // shared VDPU
+                quantizer, d, nlist, metric) {         // Args for IndexIVFFlat
+    // Transfer ownership from quantizer to this index
+    quantizer->transfer_vdpu_ownership_to(*this);
+}
+
+void VdpuIndexIVFFlat::train(idx_t n, const float* x) {
+    VdpuIndexFlat* vdpu_quantizer = dynamic_cast<VdpuIndexFlat*>(quantizer);
+
+    Index* cpu_quantizer = nullptr;
+    if (metric_type == METRIC_L2) {
+        cpu_quantizer = new IndexFlatL2(d);
+    } else if (metric_type == METRIC_INNER_PRODUCT) {
+        cpu_quantizer = new IndexFlatIP(d);
+    } else {
+        FAISS_THROW_MSG("Unsupported metric type for VdpuIndexIVFFlat");
+    }
+
+    quantizer = cpu_quantizer;
+
+    IndexIVFFlat::train(n, x);
+    const float* centroids = dynamic_cast<IndexFlat*>(cpu_quantizer)->get_xb();
+    quantizer = vdpu_quantizer;
+    vdpu_quantizer->reset();  // Note(yoochan.kim): Required for retrain scenarios
+    vdpu_quantizer->add(nlist, centroids);
+
+    delete cpu_quantizer;
 }
 
 void VdpuIndexIVFFlat::add(idx_t vector_count, const float* vectors) {

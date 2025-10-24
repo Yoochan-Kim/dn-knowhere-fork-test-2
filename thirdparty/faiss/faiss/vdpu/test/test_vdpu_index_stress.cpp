@@ -74,12 +74,12 @@ TEST_F(VdpuIndexStressTest, index_flat) {
 }
 
 TEST_F(VdpuIndexStressTest, index_flat_ivf) {
-    // Create quantizer for IVFFlat
-    auto quantizer = std::make_unique<faiss::IndexFlat>(DIMENSION, faiss::METRIC_L2);
-    
+    auto quantizer = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
+            DIMENSION, faiss::METRIC_L2, vdpu_config);
+
     // Create VdpuIndexIVFFlat with 1024 clusters
     faiss::vdpu::VdpuIndexIVFFlat index(quantizer.get(), DIMENSION, 1024, faiss::METRIC_L2, vdpu_config);
-    
+
     // Transfer ownership of quantizer to index
     index.own_fields = true;
     index.quantizer = quantizer.release();
