@@ -40,6 +40,9 @@ struct VdpuDeleter {
     }
 };
 
+inline constexpr std::nullopt_t AUTO_CAPACITY = std::nullopt;
+using VdpuCapacity = std::optional<size_t>;
+
 template <typename BaseIndex>
 class VdpuIndex : public BaseIndex {
    public:
@@ -49,23 +52,22 @@ class VdpuIndex : public BaseIndex {
                   vdpu_offset_(0), vdpu_max_capacity_(std::nullopt) {}
 
     template <typename... Args>
-    explicit VdpuIndex(size_t vdpu_offset_start, size_t vdpu_max_capacity, VdpuConfig config, Args&&... args)
+    explicit VdpuIndex(size_t vdpu_offset_start, VdpuCapacity capacity, VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
               vdpu_config_(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(vdpu_offset_start),
-              vdpu_max_capacity_(vdpu_max_capacity) {
+              vdpu_max_capacity_(capacity) {
         init_vdpu();
     }
 
     template <typename... Args>
-    explicit VdpuIndex(size_t vdpu_offset_start, size_t vdpu_max_capacity, VdpuConfig config,
-                      std::weak_ptr<::vdpu::IVDPU> vdpu, Args&&... args)
+    explicit VdpuIndex(size_t vdpu_offset_start, VdpuCapacity capacity, VdpuConfig config, std::weak_ptr<::vdpu::IVDPU> vdpu, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
               vdpu_config_(std::move(config)),
               is_vdpu_owner_(false),
               vdpu_offset_(vdpu_offset_start),
-              vdpu_max_capacity_(vdpu_max_capacity),
+              vdpu_max_capacity_(capacity),
               vdpu_(vdpu) {
         init_vdpu();
     }
@@ -76,16 +78,6 @@ class VdpuIndex : public BaseIndex {
               vdpu_config_(std::move(config)),
               is_vdpu_owner_(true),
               vdpu_offset_(0),
-              vdpu_max_capacity_(std::nullopt) {
-        init_vdpu();
-    }
-
-    template <typename... Args>
-    explicit VdpuIndex(size_t vdpu_offset_start, VdpuConfig config, Args&&... args)
-            : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config_(std::move(config)),
-              is_vdpu_owner_(true),
-              vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(std::nullopt) {
         init_vdpu();
     }
@@ -134,7 +126,7 @@ class VdpuIndex : public BaseIndex {
             VdpuConfig config,
             bool is_owner,
             size_t vdpu_offset_start = 0,
-            std::optional<size_t> vdpu_max_capacity = std::nullopt,
+            VdpuCapacity vdpu_max_capacity = AUTO_CAPACITY,
             std::weak_ptr<::vdpu::IVDPU> shared_vdpu = {}) {
         FAISS_THROW_IF_MSG(is_vdpu_initialized_, "Cannot configure after VDPU is initialized");
 
@@ -176,6 +168,14 @@ class VdpuIndex : public BaseIndex {
 
     VdpuConfig get_vdpu_config() const {
         return vdpu_config_;
+    }
+
+    size_t get_vdpu_offset() const {
+        return vdpu_offset_;
+    }
+
+    VdpuCapacity get_vdpu_capacity() const {
+        return vdpu_max_capacity_;
     }
 
     std::weak_ptr<::vdpu::IVDPU> get_weak_vdpu() const {
@@ -267,7 +267,7 @@ class VdpuIndex : public BaseIndex {
     bool is_vdpu_initialized_ = false;
     size_t vdpu_offset_;
     VdpuConfig vdpu_config_;
-    std::optional<size_t> vdpu_max_capacity_;
+    VdpuCapacity vdpu_max_capacity_;
     std::shared_ptr<rt_utils::ThreadPool> search_pool_;
     std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
 
