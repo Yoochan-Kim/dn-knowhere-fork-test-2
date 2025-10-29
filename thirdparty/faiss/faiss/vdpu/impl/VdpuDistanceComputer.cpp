@@ -174,9 +174,14 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
                       << e.what() << ", falling back to CPU calculation\n";
 
             const std::vector<std::size_t> original_batch(indices.begin() + start_idx, indices.begin() + end_idx);
-            results = calculate_distance_fallback(query_vec, original_batch);
+            return calculate_distance_fallback(query_vec, original_batch);
         } else {
             FAISS_THROW_MSG("VDPU distance calculation failed: " + std::string(e.what()));
+        }
+    }
+    if (vdpu_offset_ > 0) {
+        for (auto& result : results) {
+            result.first -= vdpu_offset_;
         }
     }
     return results;
