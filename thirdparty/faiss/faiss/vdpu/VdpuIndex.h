@@ -156,10 +156,7 @@ class VdpuIndex : public BaseIndex {
         size_t actual_start_idx = start_idx.value_or(this->ntotal);
         FAISS_THROW_IF_MSG(!is_vdpu_capacity_available(n, actual_start_idx), "VDPU capacity exceeded");
 
-        std::vector<std::vector<float>> vectors(n);
-        for (size_t i = 0; i < n; ++i) {
-            vectors[i].assign(x + i * this->d, x + (i + 1) * this->d);
-        }
+        std::vector<float> vectors(x, x + n * this->d);
 
         size_t vdpu_start_idx = vdpu_offset_ + actual_start_idx;
         try {
