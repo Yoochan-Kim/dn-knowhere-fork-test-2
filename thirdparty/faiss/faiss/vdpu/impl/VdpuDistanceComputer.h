@@ -52,11 +52,11 @@ private:
     std::vector<float> query_buffer_;
     std::vector<float> vector_buffer_;
 
-    size_t vdpu_offset_;
-    size_t vdpu_min_idset_size_;
+    const size_t vdpu_offset_;
+    const size_t vdpu_min_idset_size_;
 
-    std::size_t max_batch_size_;
-    std::size_t max_sort_size_;
+    const std::size_t max_batch_size_;
+    const std::size_t max_sort_size_;
 
     std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
             const std::vector<float>& query_vec,

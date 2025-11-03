@@ -20,15 +20,10 @@ VdpuDistanceComputer::VdpuDistanceComputer(
         ::vdpu::IVDPU* vdpu,
         size_t min_idset_size,
         size_t offset)
-        : index(index), vdpu_(vdpu), vdpu_min_idset_size_(min_idset_size), vdpu_offset_(offset) {
+        : index(index), vdpu_(vdpu), vdpu_min_idset_size_(min_idset_size), vdpu_offset_(offset),
+          max_batch_size_(vdpu_->getConstraints().max_idset_size), max_sort_size_(vdpu_->getConstraints().max_sort_size) {
     query_buffer_.resize(index->d);
     vector_buffer_.resize(index->d);
-
-    // Get constraints from VDPU and extract batch size and max sort size
-    FAISS_THROW_IF_MSG(vdpu_ == nullptr, "VDPU pointer is null");
-    auto constraints = vdpu_->getConstraints();
-    max_batch_size_ = constraints.max_idset_size;
-    max_sort_size_ = constraints.max_sort_size;
 
     if constexpr (rt_utils::BuildConfig::kDev) {
         std::cout << "[DEBUG][VdpuDistanceComputer] DEV mode enabled - CPU fallback on VDPU errors\n";
