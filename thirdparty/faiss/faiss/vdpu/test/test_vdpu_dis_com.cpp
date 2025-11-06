@@ -46,9 +46,8 @@ class VdpuDistanceComputerTest : public ::testing::Test {
             initialized = true;
         }
 
-        dist_computer = std::unique_ptr<faiss::vdpu::VdpuDistanceComputer>(
-                static_cast<faiss::vdpu::VdpuDistanceComputer*>(
-                        index->get_distance_computer()));
+        dist_computer.reset(static_cast<faiss::vdpu::VdpuDistanceComputer*>(
+                index->get_distance_computer()));
     }
 
     static void TearDownTestSuite() {
@@ -101,8 +100,8 @@ using VdpuDistanceComputerTestCosine = VdpuDistanceComputerTest<true>;
 
 template <bool USE_COSINE_DISTANCE>
 void InitializationTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
-    EXPECT_EQ(test->dist_computer->index, test->index.get());
-    EXPECT_EQ(test->dist_computer->query, nullptr);
+    EXPECT_EQ(test->dist_computer->get_index(), test->index.get());
+    EXPECT_EQ(test->dist_computer->get_query(), nullptr);
 }
 TEST_F(VdpuDistanceComputerTestL2, InitializationTest) {
     InitializationTest(this);
@@ -116,10 +115,10 @@ void SetQueryTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     // Use first query vector
     const float* first_query = test->query_vectors.data();
     test->dist_computer->set_query(first_query);
-    EXPECT_EQ(test->dist_computer->query, first_query);
+    EXPECT_EQ(test->dist_computer->get_query(), first_query);
 
     test->dist_computer->set_query(nullptr);
-    EXPECT_EQ(test->dist_computer->query, nullptr);
+    EXPECT_EQ(test->dist_computer->get_query(), nullptr);
 }
 
 TEST_F(VdpuDistanceComputerTestL2, SetQueryTest) {
@@ -452,10 +451,11 @@ void SameVectorDifferentOffsetTest(VdpuDistanceComputerOffsetTest<USE_COSINE_DIS
     test->index_offset_100->add(1, reference_vector.data());
 
     // Get distance computers from each index
-    std::unique_ptr<faiss::DistanceComputer> dc_0(
-        test->owner_index->get_distance_computer());
-    std::unique_ptr<faiss::DistanceComputer> dc_100(
-        test->index_offset_100->get_distance_computer());
+    std::unique_ptr<faiss::DistanceComputer> dc_0;
+    dc_0.reset(test->owner_index->get_distance_computer());
+
+    std::unique_ptr<faiss::DistanceComputer> dc_100;
+    dc_100.reset(test->index_offset_100->get_distance_computer());
 
     // Set query to the same reference vector
     dc_0->set_query(reference_vector.data());

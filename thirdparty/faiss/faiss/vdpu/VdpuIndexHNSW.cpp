@@ -14,8 +14,8 @@ VdpuIndexHNSW::VdpuIndexHNSW(
         int d,
         int M,
         MetricType metric,
-        VdpuConfig config)
-        : VdpuIndex<IndexHNSW>(std::move(config), new IndexFlat(d, metric), M) {
+        const VdpuConfig& config)
+        : VdpuIndex<IndexHNSW>(config, new IndexFlat(d, metric), M) {
     own_fields = true; // We own the storage
 }
 
@@ -86,7 +86,7 @@ void VdpuIndexHNSW::search(
             });
 }
 
-// search 3 (formal HNSW::search)
+/// VDPU-accelerated version of HNSW::search
 std::vector<std::pair<size_t, float>> VdpuIndexHNSW::
         hnsw_search_single_query(
                 const std::vector<float>& query_vector,
@@ -148,9 +148,8 @@ std::vector<std::pair<size_t, float>> VdpuIndexHNSW::
     return result;
 }
 
-// search 4
-// formal HNSW::greedy_update_nearest
-// TODO: more algorithm for greedy search
+/// VDPU-accelerated version of HNSW::greedy_update_nearest
+/// TODO: Explore additional greedy search algorithms for performance optimization
 size_t VdpuIndexHNSW::find_nearest_index_greedy(
         const std::vector<float>& query_vector,
         const int search_level,
@@ -158,14 +157,14 @@ size_t VdpuIndexHNSW::find_nearest_index_greedy(
     size_t current_nearest_vector_index = search_start_index;
 
     float current_nearest_distance =
-            vdpu_distance_computer
+            get_vdpu_distance_computer()
                     ->calculate_distance(query_vector, search_start_index)[0]
                     .second;
     std::vector<size_t> neighbors_index;
     std::vector<std::pair<size_t, float>> distance_results;
     neighbors_index = get_neighbors_index(current_nearest_vector_index, search_level);
     while (!neighbors_index.empty()) {
-        distance_results = vdpu_distance_computer->calculate_distance(query_vector, neighbors_index);
+        distance_results = get_vdpu_distance_computer()->calculate_distance(query_vector, neighbors_index);
 
         if (distance_results[0].second >= current_nearest_distance) break;
 
@@ -177,8 +176,8 @@ size_t VdpuIndexHNSW::find_nearest_index_greedy(
     return current_nearest_vector_index;
 }
 
-// search 5 (formal HNSW::search_from_candidates)
-// TODO: code refactoring for bounded and unbounded search
+/// VDPU-accelerated version of HNSW::search_from_candidates
+/// TODO: Refactor to separate bounded and unbounded search strategies
 std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
         const std::vector<float>& query_vector,
         const int search_level,
@@ -196,7 +195,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
         candidates_index.push_back(candidates.front());
         candidates.pop();
     }
-    auto calculate_result = vdpu_distance_computer->calculate_distance(
+    auto calculate_result = get_vdpu_distance_computer()->calculate_distance(
             query_vector, candidates_index);
     for (const auto& [index, distance] : calculate_result) {
         top_candidates.emplace(distance, index);
@@ -246,7 +245,7 @@ std::priority_queue<std::pair<float, size_t>> VdpuIndexHNSW::search_layer(
             continue;
         }
 
-        auto distance_results = vdpu_distance_computer->calculate_distance(
+        auto distance_results = get_vdpu_distance_computer()->calculate_distance(
                 query_vector, vdpu_calculate_index);
 
         // top_candidates's farthest distance is threshold

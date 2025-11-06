@@ -49,16 +49,12 @@ class VdpuIndex : public BaseIndex {
     template<typename OtherBaseIndex>
     friend class VdpuIndex;
 
-    std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
-
-    VdpuIndex() : BaseIndex(), vdpu_config_(), is_vdpu_owner_(true),
-                  vdpu_offset_(0), vdpu_max_capacity_(std::nullopt) {}
+    VdpuIndex() : BaseIndex() {}
 
     template <typename... Args>
     explicit VdpuIndex(size_t vdpu_offset_start, VdpuCapacity capacity, VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
               vdpu_config_(std::move(config)),
-              is_vdpu_owner_(true),
               vdpu_offset_(vdpu_offset_start),
               vdpu_max_capacity_(capacity) {
         init_vdpu();
@@ -78,10 +74,7 @@ class VdpuIndex : public BaseIndex {
     template <typename... Args>
     explicit VdpuIndex(VdpuConfig config, Args&&... args)
             : BaseIndex(std::forward<Args>(args)...),
-              vdpu_config_(std::move(config)),
-              is_vdpu_owner_(true),
-              vdpu_offset_(0),
-              vdpu_max_capacity_(std::nullopt) {
+              vdpu_config_(std::move(config)) {
         init_vdpu();
     }
 
@@ -263,12 +256,18 @@ class VdpuIndex : public BaseIndex {
         target.is_vdpu_owner_ = true;
     }
 
+   protected:
+    VdpuDistanceComputer* get_vdpu_distance_computer() const {
+        return vdpu_distance_computer.get();
+    }
+
    private:
-    bool is_vdpu_owner_;
+    std::unique_ptr<VdpuDistanceComputer> vdpu_distance_computer{nullptr};
+    bool is_vdpu_owner_ = true;
     bool is_vdpu_initialized_ = false;
-    size_t vdpu_offset_;
+    size_t vdpu_offset_ = 0;
     VdpuConfig vdpu_config_;
-    VdpuCapacity vdpu_max_capacity_;
+    VdpuCapacity vdpu_max_capacity_ = AUTO_CAPACITY;
     std::shared_ptr<rt_utils::ThreadPool> search_pool_;
     std::variant<std::shared_ptr<::vdpu::IVDPU>, std::weak_ptr<::vdpu::IVDPU>> vdpu_;
 
@@ -312,6 +311,8 @@ class VdpuIndex : public BaseIndex {
             FAISS_THROW_MSG("Failed to get VDPU instance: " + std::string(e.what()));
         }
 
+        // TODO(taejun): IVDPU will support RAII pattern when IPC is applied
+        // Use make_shared when VdpuDeleter is removed
         vdpu_ = std::shared_ptr<::vdpu::IVDPU>(raw_vdpu, VdpuDeleter{});
 
         FAISS_THROW_IF_MSG(!is_vdpu_available(), "Failed to initialize VDPU instance");

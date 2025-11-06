@@ -9,8 +9,8 @@ namespace faiss::vdpu {
 VdpuIndexFlat::VdpuIndexFlat(
         idx_t dimension,
         MetricType metric,
-        VdpuConfig config)
-        : vdpu::VdpuIndex<Index>(std::move(config), dimension, metric) {}
+        const VdpuConfig& config)
+        : vdpu::VdpuIndex<Index>(config, dimension, metric) {}
 
 void VdpuIndexFlat::add(idx_t num_vectors, const float* vectors_ptr) {
     vectors.insert(vectors.end(), vectors_ptr, vectors_ptr + num_vectors * d);
@@ -65,7 +65,7 @@ std::vector<std::pair<size_t, float>> VdpuIndexFlat::search_single_query(
         }
     }
 
-    auto results = vdpu_distance_computer->calculate_distance(query_vector, candidates_index);
+    auto results = get_vdpu_distance_computer()->calculate_distance(query_vector, candidates_index);
     results.resize(std::min(results.size(), params.k));
     return results;
 }

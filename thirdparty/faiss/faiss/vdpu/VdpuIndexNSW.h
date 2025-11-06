@@ -16,8 +16,8 @@ class VdpuIndexNSW : public VdpuIndexHNSW {
     using VdpuIndexHNSW::VdpuIndexHNSW;
 
    public:
-    explicit VdpuIndexNSW(int d, int M, MetricType metric, VdpuConfig config)
-            : VdpuIndexHNSW(d, M, metric, std::move(config)) {}
+    explicit VdpuIndexNSW(int d, int M, MetricType metric, const VdpuConfig& config)
+            : VdpuIndexHNSW(d, M, metric, config) {}
 
     void search(
             idx_t n,

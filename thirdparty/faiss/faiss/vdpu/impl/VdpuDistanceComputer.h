@@ -25,11 +25,9 @@ using idx_t = faiss::idx_t;
  * Implements faiss::DistanceComputer interface using VDPU hardware.
  */
 struct VdpuDistanceComputer : DistanceComputer {
-    const Index* index;
-    const float* query = nullptr;  // query vector pointer
-
     // Constructor using polymorphism - works with any Index type
     VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t min_idset_size, size_t offset = 0);
+
     void set_query(const float* x) override;
     float operator()(idx_t i) override;
     float symmetric_dis(idx_t i, idx_t j) override;
@@ -46,7 +44,13 @@ struct VdpuDistanceComputer : DistanceComputer {
             const std::vector<float>& query_vec,
             const size_t& index);
 
+    const Index* get_index() const { return index; }
+    const float* get_query() const { return query; }
+
 private:
+    const Index* index;
+    const float* query = nullptr;  // query vector pointer
+
     ::vdpu::IVDPU* vdpu_; // non-owning pointer
 
     std::vector<float> query_buffer_;

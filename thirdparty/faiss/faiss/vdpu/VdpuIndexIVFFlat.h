@@ -27,7 +27,7 @@ class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
             size_t d,
             size_t nlist,
             MetricType metric,
-            VdpuConfig config);
+            const VdpuConfig& config);
 
     void train(idx_t n, const float* x) override;
 

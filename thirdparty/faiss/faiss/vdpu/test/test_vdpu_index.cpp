@@ -6,7 +6,7 @@
 #include <vector>
 
 class VdpuIndexTest : public ::testing::Test {
-   protected:
+protected:
     void SetUp() override {
         vdpu_config.vdpu_min_idset_size = 32;
         vdpu_config.vdpu_sw_reset = false;
@@ -52,7 +52,16 @@ TEST_F(VdpuIndexTest, CapacityExceedsMemory) {
 
 TEST_F(VdpuIndexTest, VdpuDefaultConstructor) {
     EXPECT_NO_THROW(index = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>());
+    index->d = dimension;
     EXPECT_NO_THROW(index->configure_vdpu_before_init(vdpu_config, true));
+    EXPECT_NO_THROW(index->init_vdpu());
+    EXPECT_TRUE(index->is_vdpu_available());
+}
+
+TEST_F(VdpuIndexTest, ConfigureAfterInit) {
+    EXPECT_THROW({
+        index->configure_vdpu_before_init(vdpu_config, true);
+    }, std::exception);
 }
 
 TEST_F(VdpuIndexTest, VdpuConfiguration) {
@@ -61,11 +70,35 @@ TEST_F(VdpuIndexTest, VdpuConfiguration) {
     EXPECT_EQ(config.vdpu_sw_reset, false);
 }
 
+TEST_F(VdpuIndexTest, VdpuGetters) {
+    EXPECT_EQ(index->get_vdpu_offset(), 0);
+    EXPECT_TRUE(index->get_vdpu_capacity().has_value());
+    EXPECT_EQ(index->get_vdpu_capacity().value(), 10);
+    EXPECT_GT(index->get_max_vectors(), 0);
+}
+
+TEST_F(VdpuIndexTest, GetDistanceComputer) {
+    std::unique_ptr<faiss::DistanceComputer> dc;
+    dc.reset(index->get_distance_computer());
+    EXPECT_NE(dc, nullptr);
+}
+
 TEST_F(VdpuIndexTest, AddVectorsToVdpuMemory) {
     std::vector<float> test_vectors =
             rt_utils::normed_vector_gen<float>(dimension, 5, 47);
     EXPECT_NO_THROW(
             { index->add_vectors_to_vdpu_mem(5, test_vectors.data()); });
+}
+
+TEST_F(VdpuIndexTest, AddVectorsWithStartIdx) {
+    std::vector<float> test_vectors =
+            rt_utils::normed_vector_gen<float>(dimension, 5, 47);
+
+    EXPECT_NO_THROW(index->add_vectors_to_vdpu_mem(2, test_vectors.data()));
+    index->ntotal = 2;
+
+    EXPECT_NO_THROW(
+            { index->add_vectors_to_vdpu_mem(3, test_vectors.data(), 3); });
 }
 
 TEST_F(VdpuIndexTest, AddVectorsCapacityExceeded) {
@@ -251,4 +284,22 @@ TEST_F(VdpuIndexSharingTest, InvalidWeakPtrConstruction) {
         auto invalid_non_owner = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
             0, 100, vdpu_config, invalid_weak_ptr, dimension);
     }, std::exception);
+}
+
+TEST_F(VdpuIndexSharingTest, OwnershipTransfer) {
+    auto owner1 = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
+        0, 100, vdpu_config, dimension);
+    EXPECT_TRUE(owner1->is_vdpu_available());
+
+    auto weak_vdpu = owner1->get_weak_vdpu();
+
+    auto non_owner = std::make_unique<faiss::vdpu::VdpuIndex<faiss::IndexFlat>>(
+        100, 100, vdpu_config, weak_vdpu, dimension);
+    EXPECT_TRUE(non_owner->is_vdpu_available());
+    EXPECT_NO_THROW(owner1->transfer_vdpu_ownership_to(*non_owner));
+    EXPECT_TRUE(owner1->is_vdpu_available());
+    EXPECT_TRUE(non_owner->is_vdpu_available());
+
+    owner1.reset();
+    EXPECT_TRUE(non_owner->is_vdpu_available());
 }

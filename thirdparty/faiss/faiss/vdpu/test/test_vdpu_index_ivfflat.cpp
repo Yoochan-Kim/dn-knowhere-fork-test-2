@@ -183,3 +183,22 @@ TEST_F(VdpuIndexIVFFlatTest, AddInvlistsToVdpuMem) {
     // Here we just check that the function can be called without errors.
     EXPECT_NO_THROW(index->add_invlists_vectors_to_vdpu_mem(index->ntotal));
 }
+
+TEST_F(VdpuIndexIVFFlatTest, AddInvlistsWithZeroVectors) {
+    EXPECT_THROW({
+        index->add_invlists_vectors_to_vdpu_mem(0);
+    }, std::exception);
+}
+
+TEST_F(VdpuIndexIVFFlatTest, SearchWithNullParams) {
+    std::vector<faiss::idx_t> result_labels(K);
+    std::vector<float> result_distances(K);
+
+    EXPECT_NO_THROW(index->search(
+        1,
+        query_vectors.data(),
+        K,
+        result_distances.data(),
+        result_labels.data(),
+        nullptr));
+}

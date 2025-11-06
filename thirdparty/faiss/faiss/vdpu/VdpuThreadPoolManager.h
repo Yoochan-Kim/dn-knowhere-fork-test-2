@@ -18,10 +18,9 @@ public:
             return nullptr;
         }
 
-        std::lock_guard<std::mutex> lock(pool_map_mutex_);
+        std::scoped_lock lock(pool_map_mutex_);
 
-        auto it = pool_map_.find(vdpu_ptr);
-        if (it != pool_map_.end()) {
+        if (auto it = pool_map_.find(vdpu_ptr); it != pool_map_.end()) {
             return it->second;
         }
 

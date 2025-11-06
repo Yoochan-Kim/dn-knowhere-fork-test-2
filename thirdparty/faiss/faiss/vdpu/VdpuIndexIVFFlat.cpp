@@ -14,11 +14,11 @@ VdpuIndexIVFFlat::VdpuIndexIVFFlat(
         std::size_t d,
         std::size_t nlist,
         MetricType metric,
-        VdpuConfig config)
+        const VdpuConfig& config)
         : VdpuIndex<IndexIVFFlat>(
                 nlist,                                 // vdpu_offset_start
                 AUTO_CAPACITY,                         // auto capacity for IVF data
-                config,                                // VdpuConfig
+                config,                                // VdpuConfig (will be copied by base constructor)
                 quantizer->get_weak_vdpu(),            // shared VDPU
                 quantizer, d, nlist, metric) {         // Args for IndexIVFFlat
     // Transfer ownership from quantizer to this index
@@ -26,26 +26,24 @@ VdpuIndexIVFFlat::VdpuIndexIVFFlat(
 }
 
 void VdpuIndexIVFFlat::train(idx_t n, const float* x) {
-    VdpuIndexFlat* vdpu_quantizer = dynamic_cast<VdpuIndexFlat*>(quantizer);
+    auto vdpu_quantizer = dynamic_cast<VdpuIndexFlat*>(quantizer);
 
-    Index* cpu_quantizer = nullptr;
+    std::unique_ptr<IndexFlat> cpu_quantizer = nullptr;
     if (metric_type == METRIC_L2) {
-        cpu_quantizer = new IndexFlatL2(d);
+        cpu_quantizer = std::make_unique<IndexFlatL2>(d);
     } else if (metric_type == METRIC_INNER_PRODUCT) {
-        cpu_quantizer = new IndexFlatIP(d);
+        cpu_quantizer = std::make_unique<IndexFlatIP>(d);
     } else {
         FAISS_THROW_MSG("Unsupported metric type for VdpuIndexIVFFlat");
     }
 
-    quantizer = cpu_quantizer;
+    quantizer = cpu_quantizer.get();
 
     IndexIVFFlat::train(n, x);
-    const float* centroids = dynamic_cast<IndexFlat*>(cpu_quantizer)->get_xb();
+    const float* centroids = cpu_quantizer->get_xb();
     quantizer = vdpu_quantizer;
     vdpu_quantizer->reset();  // Note(yoochan.kim): Required for retrain scenarios
     vdpu_quantizer->add(nlist, centroids);
-
-    delete cpu_quantizer;
 }
 
 void VdpuIndexIVFFlat::add(idx_t vector_count, const float* vectors) {
@@ -113,8 +111,8 @@ void VdpuIndexIVFFlat::search_preassigned(
         bool store_pairs,
         const IVFSearchParameters* params,
         IndexIVFStats* ivf_stats) const {
-    
-    const std::size_t nprobe = std::min(nlist, params->nprobe);
+
+    const std::size_t nprobe = std::min(nlist, params ? params->nprobe : this->nprobe);
 
     VdpuIndexParameters vdpu_params;
     vdpu_params.k = k;
@@ -126,7 +124,7 @@ void VdpuIndexIVFFlat::search_preassigned(
             distances,
             labels,
             vdpu_params,
-            [this, &centroid_indices, nprobe, k](const std::vector<float>& query_vector, const VdpuIndexParameters& vdpu_params_in, std::size_t query_idx) {
+            [this, &centroid_indices, nprobe, k](const std::vector<float>& query_vector, [[maybe_unused]] const VdpuIndexParameters& vdpu_params_in, std::size_t query_idx) {
                 return search_in_cluster(query_vector.data(), query_vector.size(), centroid_indices + query_idx * nprobe, nprobe, k);
             });
 }
@@ -170,7 +168,7 @@ std::vector<std::pair<std::size_t, float>> VdpuIndexIVFFlat::search_in_cluster(
         }
     }
     const std::vector<float> query_vector(query, query + query_dim);
-    auto results = vdpu_distance_computer->calculate_distance(query_vector, search_index);
+    auto results = get_vdpu_distance_computer()->calculate_distance(query_vector, search_index);
     results.resize(std::min(results.size(), k));
     return results;
 }
@@ -199,7 +197,7 @@ void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem(size_t vector_count, std
                 FAISS_THROW_MSG("Invalid codes or ids pointer");
             }
 
-            const auto* vectors = reinterpret_cast<const float*>(codes);
+            const auto* vectors = static_cast<const float*>(static_cast<const void*>(codes));
             for (std::size_t i = 0; i < list_size; ++i) {
                 id_vector_pairs[idx] = {ids[i], vectors + i * d};
                 ++idx;

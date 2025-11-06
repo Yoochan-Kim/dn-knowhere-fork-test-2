@@ -20,7 +20,7 @@ VdpuDistanceComputer::VdpuDistanceComputer(
         ::vdpu::IVDPU* vdpu,
         size_t min_idset_size,
         size_t offset)
-        : index(index), vdpu_(vdpu), vdpu_min_idset_size_(min_idset_size), vdpu_offset_(offset),
+        : index(index), vdpu_(vdpu), vdpu_offset_(offset), vdpu_min_idset_size_(min_idset_size),
           max_batch_size_(vdpu_->getConstraints().max_idset_size), max_sort_size_(vdpu_->getConstraints().max_sort_size) {
     query_buffer_.resize(index->d);
     vector_buffer_.resize(index->d);
@@ -175,8 +175,8 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         }
     }
     if (vdpu_offset_ > 0) {
-        for (auto& result : results) {
-            result.first -= vdpu_offset_;
+        for (auto& [id, distance] : results) {
+            id -= vdpu_offset_;
         }
     }
     return results;

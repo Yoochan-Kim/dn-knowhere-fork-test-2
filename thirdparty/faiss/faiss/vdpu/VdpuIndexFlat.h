@@ -14,7 +14,7 @@ class VdpuIndexFlat : public VdpuIndex<Index> {
     explicit VdpuIndexFlat(
             idx_t dimension,
             MetricType metric = METRIC_L2,
-            VdpuConfig vdpu_config = VdpuConfig());
+            const VdpuConfig& vdpu_config = VdpuConfig());
 
     std::vector<float> vectors;
 

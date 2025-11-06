@@ -31,7 +31,7 @@ class VdpuIndexHNSW : public VdpuIndex<IndexHNSW> {
             int d,
             int M,
             MetricType metric,
-            VdpuConfig config);
+            const VdpuConfig& config);
 
     void add(idx_t n, const float* x) override;
 
