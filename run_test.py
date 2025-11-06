@@ -31,6 +31,8 @@ def check_build_options(args):
         ("--with_diskann", args.with_diskann),
         ("--coverage", args.coverage),
         ("--asan", args.asan),
+        ("--vdpu", args.vdpu),
+        ("--vdpu_mockup", args.vdpu_mockup),
         ("--vdpu_driver_git_repo", args.vdpu_driver_git_repo),
         ("--vdpu_driver_git_tag", args.vdpu_driver_git_tag),
         ("--rt_utils_git_repo", args.rt_utils_git_repo),
@@ -38,8 +40,6 @@ def check_build_options(args):
     ]
     build_or_test_flags = [
         ("--debug", args.debug),
-        ("--vdpu", args.vdpu),
-        ("--vdpu_mockup", args.vdpu_mockup),
     ]
 
     if not args.build:
@@ -145,26 +145,31 @@ def run_ctest(args):
     if not os.path.exists(build_dir):
         raise RuntimeError('build directory not found. run with --build first.')
 
-    if args.vdpu or args.vdpu_mockup:
-        vdpu_result = subprocess.call(
-            os.path.join(build_dir, build_type, 'tests', 'ut', 'vdpu', 'knowhere_vdpu_tests')
-        )
+    test_base = os.path.join(build_dir, build_type, 'tests', 'ut')
+    tests = {
+        'knowhere': os.path.join(test_base, 'knowhere_tests'),
+        'vdpu': os.path.join(test_base, 'vdpu', 'knowhere_vdpu_tests')
+    }
 
-        if vdpu_result != 0:
-            raise RuntimeError('vdpu unittest failed!')
-    else:
-        result = subprocess.call(
-            os.path.join(build_dir, build_type, 'tests', 'ut', 'knowhere_tests')
-        )
+    test_suite = args.test
 
-        if result != 0:
-            raise RuntimeError('unittest failed!')
+    targets = tests if test_suite == 'all' else {test_suite: tests[test_suite]}
+
+    missing = [name for name, path in targets.items() if not os.path.exists(path)]
+    if missing:
+        raise RuntimeError(f'test binary not found: {", ".join(missing)}')
+
+    failed = [name for name, path in targets.items() if subprocess.call(path) != 0]
+    if failed:
+        raise RuntimeError(f'test failed: {", ".join(failed)}')
 
 def parse_argument():
     parser = argparse.ArgumentParser()
     task_group = parser.add_argument_group('task', 'build, test, or etc')
     task_group.add_argument("--build", help="run build before test", action="store_true")
-    task_group.add_argument("--test", help="run unit tests", action="store_true")
+    task_group.add_argument("--test", nargs='?', const='vdpu', default=None,
+                           choices=['all', 'vdpu', 'knowhere'],
+                           help="run unit tests. Options: vdpu (default), all, knowhere")
     task_group.add_argument("--clean", help="clean up the build directory", action="store_true")
 
     build_options = parser.add_argument_group('build', "build options must be used with '--build'")
