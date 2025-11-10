@@ -1,18 +1,116 @@
 import argparse
 import os
+import re
 import subprocess
 import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
+def check_system_dependencies():
+    """Check required system dependencies before build"""
+    check_pkg_config()
+    check_cmake_version()
+    check_python_version()
+    check_blas_libraries()
+    check_nlohmann_json()
+
+def check_pkg_config():
+    """Check if pkg-config is installed"""
+    try:
+        subprocess.run(["pkg-config", "--version"],
+                      capture_output=True, check=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        print("\nError: pkg-config is not installed")
+        print("Please install pkg-config:")
+        print("sudo apt-get install -y pkg-config")
+        sys.exit(1)
+
+def check_cmake_version():
+    """Check if CMake version is between 3.26.4 and 4.0"""
+    try:
+        result = subprocess.run(["cmake", "--version"],
+                              capture_output=True, text=True, check=True)
+        version_match = re.search(r'cmake version (\d+\.\d+\.\d+)', result.stdout)
+
+        if not version_match:
+            print("\nError: Could not parse CMake version")
+            sys.exit(1)
+
+        version_str = version_match.group(1)
+        version_parts = list(map(int, version_str.split('.')))
+
+        # Check if 3.26.4 <= version < 4.0.0
+        if version_parts[0] >= 4:
+            print(f"\nError: CMake version must be below 4.0.0")
+            print(f"Current version: {version_str}")
+            sys.exit(1)
+
+        if version_parts[0] < 3 or (version_parts[0] == 3 and version_parts[1] < 26) or \
+           (version_parts[0] == 3 and version_parts[1] == 26 and version_parts[2] < 4):
+            print(f"\nError: CMake version 3.26.4 or higher is required")
+            print(f"Current version: {version_str}")
+            print("Please upgrade CMake")
+            sys.exit(1)
+
+    except FileNotFoundError:
+        print("\nError: CMake is not installed")
+        print("Please install CMake 3.26.4 or higher (but below 4.0)")
+        sys.exit(1)
+
+def check_python_version():
+    """Check if Python version is between 3.6 and 3.11"""
+    version_info = sys.version_info
+    major, minor = version_info.major, version_info.minor
+
+    if major != 3 or minor < 6 or minor > 11:
+        print(f"\nError: Python version must be between 3.6 and 3.11")
+        print(f"Current version: {major}.{minor}.{version_info.micro}")
+        sys.exit(1)
+
+def check_blas_libraries():
+    """Check if BLAS libraries (openblas, lapack) are installed"""
+    try:
+        subprocess.run(["pkg-config", "--exists", "openblas"],
+                      capture_output=True, check=True)
+    except subprocess.CalledProcessError:
+        print("\nError: OpenBLAS is not installed")
+        print("Please install BLAS libraries:")
+        print("sudo apt-get install -y libopenblas-dev liblapack-dev")
+        sys.exit(1)
+
+    # Check lapack
+    try:
+        subprocess.run(["pkg-config", "--exists", "lapack"],
+                      capture_output=True, check=True)
+    except subprocess.CalledProcessError:
+        print("\nError: LAPACK is not installed")
+        print("Please install BLAS libraries:")
+        print("sudo apt-get install -y libopenblas-dev liblapack-dev")
+        sys.exit(1)
+
+def check_nlohmann_json():
+    """Check if nlohmann-json is installed"""
+    try:
+        subprocess.run(["pkg-config", "--exists", "nlohmann_json"],
+                      capture_output=True, check=True)
+    except subprocess.CalledProcessError:
+        print("\nError: nlohmann-json is not installed")
+        print("Please install nlohmann-json:")
+        print("sudo apt install -y nlohmann-json3-dev")
+        sys.exit(1)
+
 def main():
     args = parse_argument()
     check_build_options(args)
+
+    if args.build:
+        check_system_dependencies()
 
     os.chdir(SCRIPT_DIR)
 
     venv_path = ensure_venv()
     install_conan(venv_path, "1.61.0")
+    ensure_conan_remote(venv_path)
 
     if args.clean:
         reset_dirs()
@@ -58,9 +156,9 @@ def ensure_venv():
 
     if not os.path.exists(venv_path):
         try:
-            subprocess.run(["python3.11", "-m", "venv", venv_path], check=True)
-        except FileNotFoundError:
-            print("Error: python3.11 not found.")
+            subprocess.run([sys.executable, "-m", "venv", venv_path], check=True)
+        except Exception as e:
+            print(f"Error creating venv: {e}")
             sys.exit(1)
 
     return venv_path
@@ -76,6 +174,35 @@ def install_conan(venv_path, conan_version):
         [python_exe, "-m", "pip", "install", f"conan=={conan_version}"],
         check=True
     )
+
+def ensure_conan_remote(venv_path):
+    env = os.environ.copy()
+    bin_path = os.path.join(venv_path, "bin")
+    env['PATH'] = f"{bin_path}:{env['PATH']}"
+    env['VIRTUAL_ENV'] = venv_path
+
+    remote_name = "default-conan-local"
+    remote_url = "https://milvus01.jfrog.io/artifactory/api/conan/default-conan-local"
+
+    # Check if remote already exists
+    result = subprocess.run(
+        "conan remote list",
+        shell=True,
+        env=env,
+        capture_output=True,
+        text=True
+    )
+
+    if remote_name not in result.stdout:
+        print(f"Adding Milvus conan remote: {remote_name}")
+        subprocess.run(
+            f"conan remote add {remote_name} {remote_url}",
+            shell=True,
+            env=env,
+            check=True
+        )
+    else:
+        print(f"Milvus conan remote '{remote_name}' already registered, skip")
 
 def reset_dirs():
     subprocess.run('rm -rf build', shell=True, check=True)
