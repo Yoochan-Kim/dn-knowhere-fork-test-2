@@ -114,7 +114,7 @@ class VdpuIndex : public BaseIndex {
         }
 
         vdpu_distance_computer =
-                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size, vdpu_offset_);
+                std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size,  is_similarity_metric(this->metric_type), vdpu_offset_);
 
         search_pool_ = VdpuThreadPoolManager::GetVdpuThreadPool(get_vdpu_ptr(), max_threads_);
         is_vdpu_initialized_ = true;
@@ -372,18 +372,7 @@ class VdpuIndex : public BaseIndex {
                            " dimensions, current dim: " + std::to_string(this->d));
         }
 
-        try {
-            get_vdpu_ptr()->setDimension(this->d);
-            get_vdpu_ptr()->setIsCosine(is_similarity_metric(this->metric_type));
-        } catch (const std::system_error& e) {
-            vdpu_ = std::shared_ptr<::vdpu::IVDPU>();
-            FAISS_THROW_MSG(std::string(e.what()));
-        }
-
-        std::cout << "[DEBUG] VDPU initialized successfully with dimension "
-                  << this->d << " and is cosine: " << std::boolalpha
-                  << is_similarity_metric(this->metric_type)
-                  << std::noboolalpha << "\n";
+        std::cout << "[DEBUG] VDPU initialized successfully.\n";
     }
 
     std::vector<size_t> check_available_fpga_cards() {

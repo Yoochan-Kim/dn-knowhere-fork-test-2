@@ -19,11 +19,12 @@ VdpuDistanceComputer::VdpuDistanceComputer(
         const Index* index,
         ::vdpu::IVDPU* vdpu,
         size_t min_idset_size,
+        bool is_cosine,
         size_t offset)
-        : index(index), vdpu_(vdpu), vdpu_offset_(offset), vdpu_min_idset_size_(min_idset_size),
+        : index_(index), vdpu_(vdpu), vdpu_min_idset_size_(min_idset_size), is_cosine_(is_cosine), vdpu_offset_(offset),
           max_batch_size_(vdpu_->getConstraints().max_idset_size), max_sort_size_(vdpu_->getConstraints().max_sort_size) {
-    query_buffer_.resize(index->d);
-    vector_buffer_.resize(index->d);
+    query_buffer_.resize(index_->d);
+    vector_buffer_.resize(index_->d);
 
     if constexpr (rt_utils::BuildConfig::kDev) {
         std::cout << "[DEBUG][VdpuDistanceComputer] DEV mode enabled - CPU fallback on VDPU errors\n";
@@ -31,40 +32,40 @@ VdpuDistanceComputer::VdpuDistanceComputer(
 }
 
 void VdpuDistanceComputer::set_query(const float* x) {
-    query = x;
-    if (x != nullptr && index != nullptr) {
-        query_buffer_.assign(x, x + index->d);
+    query_ = x;
+    if (x != nullptr && index_ != nullptr) {
+        query_buffer_.assign(x, x + index_->d);
     }
 }
 
 float VdpuDistanceComputer::operator()(idx_t i) {
-    if (vdpu_ == nullptr || index == nullptr || i < 0 || query == nullptr) {
+    if (vdpu_ == nullptr || index_ == nullptr || i < 0 || query_ == nullptr) {
         return std::numeric_limits<float>::infinity();
     }
 
-    std::vector<float> vector_i(index->d);
-    index->reconstruct(i, vector_i.data());
+    std::vector<float> vector_i(index_->d);
+    index_->reconstruct(i, vector_i.data());
     return calculate_distance_faiss(
-            query,
+            query_,
             vector_i.data(),
-            index->d,
-            is_similarity_metric(index->metric_type));
+            index_->d,
+            is_similarity_metric(index_->metric_type));
 }
 
 float VdpuDistanceComputer::symmetric_dis(idx_t i, idx_t j) {
-    if (vdpu_ == nullptr || index == nullptr || i < 0 || j < 0) {
+    if (vdpu_ == nullptr || index_ == nullptr || i < 0 || j < 0) {
         return std::numeric_limits<float>::infinity();
     }
 
-    std::vector<float> vector_i(index->d);
-    std::vector<float> vector_j(index->d);
-    index->reconstruct(i, vector_i.data());
-    index->reconstruct(j, vector_j.data());
+    std::vector<float> vector_i(index_->d);
+    std::vector<float> vector_j(index_->d);
+    index_->reconstruct(i, vector_i.data());
+    index_->reconstruct(j, vector_j.data());
     return calculate_distance_faiss(
             vector_i.data(),
             vector_j.data(),
-            index->d,
-            is_similarity_metric(index->metric_type));
+            index_->d,
+            is_similarity_metric(index_->metric_type));
 }
 
 std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
@@ -112,8 +113,8 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance(
                 const std::size_t query_idx,
                 const std::vector<std::size_t>& indices) {
-    std::vector<float> query_vec(index->d);
-    index->reconstruct(query_idx, query_vec.data());
+    std::vector<float> query_vec(index_->d);
+    index_->reconstruct(query_idx, query_vec.data());
     return calculate_distance(query_vec, indices);
 }
 
@@ -131,15 +132,15 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
                 const std::vector<std::size_t>& indices) const {
     std::vector<std::pair<std::size_t, float>> results;
     for (const auto idx : indices) {
-        std::vector<float> vector_i(index->d);
-        index->reconstruct(idx, vector_i.data());
+        std::vector<float> vector_i(index_->d);
+        index_->reconstruct(idx, vector_i.data());
         results.push_back(std::make_pair(
                 idx,
                 calculate_distance_faiss(
                         query_vec.data(),
                         vector_i.data(),
-                        index->d,
-                        is_similarity_metric(index->metric_type))));
+                        index_->d,
+                        is_similarity_metric(index_->metric_type))));
     }
     return results;
 }
@@ -159,7 +160,7 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
 
     std::vector<std::pair<std::size_t, float>> results;
     try {
-        results = vdpu_->calculate_distance(query_vec, vdpu_batch_indices);
+        results = vdpu_->calculate_distance(query_vec, vdpu_batch_indices, is_cosine_);
         if (results.empty()) {
             throw std::system_error(std::make_error_code(std::errc::io_error), "VDPU returned empty result");
         }

@@ -26,7 +26,7 @@ using idx_t = faiss::idx_t;
  */
 struct VdpuDistanceComputer : DistanceComputer {
     // Constructor using polymorphism - works with any Index type
-    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t min_idset_size, size_t offset = 0);
+    VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t min_idset_size, bool is_cosine, size_t offset = 0);
 
     void set_query(const float* x) override;
     float operator()(idx_t i) override;
@@ -44,12 +44,14 @@ struct VdpuDistanceComputer : DistanceComputer {
             const std::vector<float>& query_vec,
             const size_t& index);
 
-    const Index* get_index() const { return index; }
-    const float* get_query() const { return query; }
+    const Index* get_index() const { return index_; }
+    const float* get_query() const { return query_; }
+    const bool is_cosine() const { return is_cosine_; }
 
 private:
-    const Index* index;
-    const float* query = nullptr;  // query vector pointer
+    const Index* index_;
+    const float* query_ = nullptr;  // query vector pointer
+    bool is_cosine_ = true;
 
     ::vdpu::IVDPU* vdpu_; // non-owning pointer
 
