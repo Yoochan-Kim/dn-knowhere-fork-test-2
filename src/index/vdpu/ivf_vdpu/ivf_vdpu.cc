@@ -47,7 +47,7 @@ class IvfVdpuIndexNode : public IndexNode {
         
         const auto& ivf_cfg = dynamic_cast<const IvfVdpuConfig&>(*cfg);
         
-        auto metric = CheckVdpuMetric(ivf_cfg.metric_type.value());
+        auto metric = check_vdpu_metric(ivf_cfg.metric_type.value());
         if (!metric.has_value()) {
             return metric.error();
         }
@@ -61,10 +61,10 @@ class IvfVdpuIndexNode : public IndexNode {
         // We can imolement Elkan algotithm later if needed
         // See JIRA: https://dnotitia.atlassian.net/browse/RT-988?focusedCommentId=16741
         auto quantizer = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
-            0, nlist, ivf_cfg.getVdpuConfig(), dim, metric.value());
+            0, nlist, ivf_cfg.get_vdpu_config(), dim, metric.value());
 
         index_ = std::make_unique<faiss::vdpu::VdpuIndexIVFFlat>(
-            quantizer.get(), dim, nlist, metric.value(), ivf_cfg.getVdpuConfig());
+            quantizer.get(), dim, nlist, metric.value(), ivf_cfg.get_vdpu_config());
 
         index_->train(rows, (const float*)dataset->GetTensor());
 

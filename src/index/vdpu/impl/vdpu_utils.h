@@ -5,7 +5,7 @@
 #include "knowhere/expected.h"
 
 namespace knowhere {
-    inline expected<faiss::MetricType> CheckVdpuMetric(const std::string& metric_type) {
+    inline expected<faiss::MetricType> check_vdpu_metric(const std::string& metric_type) {
         static const std::unordered_map<std::string, faiss::MetricType> vdpu_metrics = {
             {metric::L2, faiss::MetricType::METRIC_L2},
             {metric::IP, faiss::MetricType::METRIC_INNER_PRODUCT},

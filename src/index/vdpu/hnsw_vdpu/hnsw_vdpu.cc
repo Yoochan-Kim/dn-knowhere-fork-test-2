@@ -24,14 +24,14 @@ Status
 HnswVdpuIndexNode<DataType>::Train(const DataSetPtr dataset, std::shared_ptr<Config> cfg, bool) {
     auto hnsw_cfg = dynamic_cast<const FaissVdpuHnswConfig&>(*cfg);
 
-    auto metric = CheckVdpuMetric(hnsw_cfg.metric_type.value());
+    auto metric = check_vdpu_metric(hnsw_cfg.metric_type.value());
     if (!metric.has_value()) {
         return metric.error();
     }
 
     std::unique_ptr<faiss::vdpu::VdpuIndexHNSW> new_index;
     try {
-        new_index = createIndex(dataset->GetDim(), hnsw_cfg.M.value(), metric.value(), hnsw_cfg.getVdpuConfig());
+        new_index = createIndex(dataset->GetDim(), hnsw_cfg.M.value(), metric.value(), hnsw_cfg.get_vdpu_config());
     } catch (const faiss::FaissException& e) {
         LOG_KNOWHERE_WARNING_ << "FAISS index creation error: " << e.what();
         return Status::faiss_inner_error;

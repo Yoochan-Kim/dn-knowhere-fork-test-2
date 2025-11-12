@@ -27,13 +27,13 @@ class FlatVdpuIndexNode : public IndexNode {
         const auto& f_cfg = dynamic_cast<const FlatVdpuConfig&>(*cfg);
         auto dim = dataset->GetDim();
 
-        auto metric = CheckVdpuMetric(f_cfg.metric_type.value());
+        auto metric = check_vdpu_metric(f_cfg.metric_type.value());
         if (!metric.has_value()) {
             return metric.error();
         }
 
         this->index_ = std::make_unique<faiss::vdpu::VdpuIndexFlat>(
-            dim, metric.value(), f_cfg.getVdpuConfig());
+            dim, metric.value(), f_cfg.get_vdpu_config());
 
         return Status::success;
     }

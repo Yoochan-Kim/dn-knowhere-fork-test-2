@@ -11,7 +11,7 @@ namespace faiss::vdpu {
 
 class VdpuThreadPoolManager {
 public:
-    static std::shared_ptr<rt_utils::ThreadPool> GetVdpuThreadPool(
+    static std::shared_ptr<rt_utils::ThreadPool> get_vdpu_thread_pool(
             ::vdpu::IVDPU* vdpu_ptr,
             size_t num_threads) {
         if (!vdpu_ptr) {

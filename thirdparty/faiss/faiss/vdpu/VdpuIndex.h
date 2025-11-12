@@ -116,7 +116,7 @@ class VdpuIndex : public BaseIndex {
         vdpu_distance_computer =
                 std::make_unique<VdpuDistanceComputer>(this, get_vdpu_ptr(), vdpu_config_.vdpu_min_idset_size,  is_similarity_metric(this->metric_type), vdpu_offset_);
 
-        search_pool_ = VdpuThreadPoolManager::GetVdpuThreadPool(get_vdpu_ptr(), max_threads_);
+        search_pool_ = VdpuThreadPoolManager::get_vdpu_thread_pool(get_vdpu_ptr(), max_threads_);
         is_vdpu_initialized_ = true;
         return true;
     }
