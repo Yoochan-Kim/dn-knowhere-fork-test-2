@@ -62,6 +62,7 @@ target_include_directories(vdpu_faiss PRIVATE
   ${vdpu_driver_SOURCE_DIR}/include
   ${rt_utils_SOURCE_DIR}
   ${rt_utils_SOURCE_DIR}/include
+  ${Boost_INCLUDE_DIRS}
   thirdparty/faiss
   include
   src
@@ -76,7 +77,7 @@ target_compile_definitions(vdpu_faiss PRIVATE FINTEGER=int)
 target_compile_options(vdpu_faiss PRIVATE -msse4.2 -mpopcnt)
 
 if(TARGET vdpu)
-  target_link_libraries(vdpu_faiss PRIVATE vdpu rt_utils glog::glog ${GFLAGS_LIBRARIES})
+  target_link_libraries(vdpu_faiss PRIVATE vdpu rt_utils glog::glog ${GFLAGS_LIBRARIES} Boost::boost)
   message(STATUS "VDPU target found, created vdpu_faiss library")
 else()
   message(FATAL_ERROR "vdpu_driver target not found for linking")

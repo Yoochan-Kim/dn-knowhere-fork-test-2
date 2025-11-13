@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+from shutil import which
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -13,6 +14,7 @@ def check_system_dependencies():
     check_python_version()
     check_blas_libraries()
     check_nlohmann_json()
+    check_ccache()
 
 def check_pkg_config():
     """Check if pkg-config is installed"""
@@ -97,6 +99,14 @@ def check_nlohmann_json():
         print("\nError: nlohmann-json is not installed")
         print("Please install nlohmann-json:")
         print("sudo apt install -y nlohmann-json3-dev")
+        sys.exit(1)
+
+def check_ccache():
+    """Ensure ccache is installed"""
+    if which("ccache") is None:
+        print("\nError: ccache is not installed")
+        print("Please install ccache:")
+        print("sudo apt install -y ccache")
         sys.exit(1)
 
 def main():
