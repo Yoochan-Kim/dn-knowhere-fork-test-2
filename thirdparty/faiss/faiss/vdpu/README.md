@@ -153,6 +153,10 @@ classDiagram
 - C++17 compliant compiler
 - VDPU hardware (XDMA or QDMA card)
 
+### System Dependencies
+- `sudo apt install -y libboost-all-dev`
+- `sudo apt install -y libxxhash-dev`
+
 ### Build Steps
 1. Navigate to faiss directory
 ```bash
