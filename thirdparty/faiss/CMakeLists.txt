@@ -45,10 +45,26 @@ project(faiss
   HOMEPAGE_URL "https://github.com/facebookresearch/faiss"
   LANGUAGES ${FAISS_LANGUAGES})
 include(GNUInstallDirs)
+include(CTest)
+include(FetchContent)
 
 set(CMAKE_CXX_STANDARD 17)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
+
+find_package(Boost REQUIRED)
+
+find_path(XXHASH_INCLUDE_DIR xxhash.h PATH_SUFFIXES xxhash)
+find_library(XXHASH_LIBRARY NAMES xxhash)
+if(NOT XXHASH_INCLUDE_DIR OR NOT XXHASH_LIBRARY)
+  message(FATAL_ERROR "xxhash headers or library not found; set XXHASH_INCLUDE_DIR and XXHASH_LIBRARY")
+endif()
+
+add_library(xxhash_imported UNKNOWN IMPORTED)
+set_target_properties(xxhash_imported PROPERTIES
+  IMPORTED_LOCATION "${XXHASH_LIBRARY}"
+  INTERFACE_INCLUDE_DIRECTORIES "${XXHASH_INCLUDE_DIR}")
+add_library(xxHash::xxhash ALIAS xxhash_imported)
 
 # Valid values are "generic", "avx2", "avx512".
 option(FAISS_OPT_LEVEL "" "generic")
@@ -58,6 +74,25 @@ option(FAISS_ENABLE_PYTHON "Build Python extension." OFF)
 option(FAISS_ENABLE_C_API "Build C API." OFF)
 option(FAISS_ENABLE_CCACHE "Build with ccache." OFF)
 option(FAISS_ENABLE_VDPU "Enable VDPU for VDPU indexes." ON)
+
+# Fetch milvus-common headers so Knowhere sources can include filemanager/*
+set(MILVUS_COMMON_GIT_REPO "https://github.com/zilliztech/milvus-common.git" CACHE STRING "Git repo for milvus-common")
+set(MILVUS_COMMON_GIT_TAG "85e6ef9" CACHE STRING "Git tag or SHA for milvus-common")
+
+FetchContent_Declare(
+  milvus_common
+  GIT_REPOSITORY ${MILVUS_COMMON_GIT_REPO}
+  GIT_TAG ${MILVUS_COMMON_GIT_TAG}
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR cpp)
+
+FetchContent_GetProperties(milvus_common)
+if(NOT milvus_common_POPULATED)
+  FetchContent_Populate(milvus_common)
+endif()
+
+set(FAISS_MILVUS_COMMON_INCLUDE_DIR "${milvus_common_SOURCE_DIR}/include"
+    CACHE INTERNAL "Path to milvus-common headers used by FAISS dependencies")
 
 if (FAISS_ENABLE_CCACHE)
     find_program(CCACHE_FOUND ccache)
@@ -83,7 +118,6 @@ endif()
 
 if(FAISS_ENABLE_VDPU)
   set(FETCHCONTENT_UPDATES_DISCONNECTED FALSE)
-  include(FetchContent)
 
   if(GIT_BRANCH STREQUAL "main")
     set(DEFAULT_GIT_TAG "main")
@@ -173,7 +207,6 @@ add_subdirectory(benchs)
 add_subdirectory(tutorial/cpp)
 
 # CTest must be included in the top level to enable `make test` target.
-include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 
