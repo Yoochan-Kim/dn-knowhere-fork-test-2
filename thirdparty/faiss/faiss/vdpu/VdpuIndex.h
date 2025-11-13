@@ -8,12 +8,9 @@
 #include <vdpu_interface.h>
 
 #include <algorithm>
-#include <chrono>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <system_error>
-#include <thread>
 #include <vector>
 #include <variant>
 
@@ -146,60 +143,17 @@ class VdpuIndex : public BaseIndex {
         return get_vdpu_ptr() != nullptr;
     }
 
-    void add_vectors_to_vdpu_mem(size_t n, const float* x, std::optional<size_t> start_idx = std::nullopt) {
+    void add_vectors_to_vdpu_mem(const std::size_t n, const float* x, const std::optional<std::size_t> start_idx = std::nullopt) {
         FAISS_THROW_IF_MSG(!get_vdpu_ptr() || !x, "VDPU or x is not initialized");
 
-        size_t actual_start_idx = start_idx.value_or(this->ntotal);
+        const std::size_t actual_start_idx = start_idx.value_or(this->ntotal);
         FAISS_THROW_IF_MSG(!is_vdpu_capacity_available(n, actual_start_idx), "VDPU capacity exceeded");
 
-        // TODO(taejun): Tune staging buffer size for optimal performance
-        constexpr std::size_t kHostStagingBufferBytes = (64ULL << 20);  // 64MiB
-        const std::size_t vector_dim = this->d;
-        const std::size_t bytes_per_vector = vector_dim * sizeof(float);
-        const std::size_t max_staging_vector_cnt =
-            std::max<std::size_t>(1, kHostStagingBufferBytes / bytes_per_vector);
-
-        // Reuse staging buffer across iterations
-        const std::size_t staging_vector_cnt = std::min(n, max_staging_vector_cnt);
-        const std::size_t staging_buf_size = staging_vector_cnt * vector_dim;
-        std::vector<float> staging_buf(staging_buf_size);
-
-        size_t index = 0;
-        const std::size_t end_index = n;  // exclusive end index
-        while (index < end_index) {
-            // The number of vectors to process in this iteration: min(remaining vectors, staging capacity).
-            // Ensures the final batch (which may be smaller than capacity) is handled without overrun,
-            // and is used consistently for memcpy bounds, VDPU write count, and offset updates.
-            const std::size_t cur_iter_staging_vector_cnt =
-                std::min(end_index - index, max_staging_vector_cnt);
-            assert(staging_buf.size() >= cur_iter_staging_vector_cnt * vector_dim);
-
-            std::memcpy(staging_buf.data(),
-                        x + index * vector_dim,
-                        cur_iter_staging_vector_cnt * vector_dim * sizeof(float));
-
-            size_t vdpu_write_idx = vdpu_offset_ + actual_start_idx + index;
-
-            // Retry logic for vdpu->write_multiple_vectors failures with exponential backoff
-            const int max_write_retries = 3;
-            int write_retry_attempt;
-
-            for (write_retry_attempt = 0; write_retry_attempt < max_write_retries; ++write_retry_attempt) {
-                if (get_vdpu_ptr()->write_multiple_vectors(cur_iter_staging_vector_cnt, vector_dim, staging_buf, vdpu_write_idx)) {
-                    break;  // Success, exit retry loop
-                } else if (write_retry_attempt < max_write_retries - 1) {
-                    // Exponential backoff: wait 2^retry milliseconds
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1 << write_retry_attempt));
-                }
-            }
-
-            if (write_retry_attempt == max_write_retries) {
-                throw std::system_error(
-                    std::make_error_code(std::errc::device_or_resource_busy),
-                    "VDPU write_multiple_vectors failed after " + std::to_string(max_write_retries) + " retries");
-            }
-
-            index += cur_iter_staging_vector_cnt;
+        const std::size_t vdpu_start_idx = vdpu_offset_ + actual_start_idx;
+        try {
+            get_vdpu_ptr()->write_multiple_vectors(n, this->d, x, vdpu_start_idx);
+        } catch (const std::exception& e) {
+            FAISS_THROW_MSG("Failed to add vectors to VDPU memory: " + std::string(e.what()));
         }
     }
 
