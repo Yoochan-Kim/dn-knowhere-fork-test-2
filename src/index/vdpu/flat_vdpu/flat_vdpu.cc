@@ -49,7 +49,10 @@ class FlatVdpuIndexNode : public IndexNode {
     }
 
     expected<DataSetPtr>
-    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    Search(const DataSetPtr dataset,
+           std::unique_ptr<Config> cfg,
+           const BitsetView& bitset,
+           milvus::OpContext* op_context [[maybe_unused]] = nullptr) const override {
         if (!this->index_) {
             LOG_KNOWHERE_WARNING_ << "search on empty index";
             return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
@@ -74,12 +77,16 @@ class FlatVdpuIndexNode : public IndexNode {
     }
 
     expected<DataSetPtr>
-    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    RangeSearch(const DataSetPtr dataset,
+                std::unique_ptr<Config> cfg,
+                const BitsetView& bitset,
+                milvus::OpContext* op_context [[maybe_unused]] = nullptr) const override {
         return expected<DataSetPtr>::Err(Status::not_implemented, "RangeSearch not supported for VDPU_FLAT yet");
     }
 
     expected<DataSetPtr>
-    GetVectorByIds(const DataSetPtr dataset) const override {
+    GetVectorByIds(const DataSetPtr dataset,
+                   milvus::OpContext* op_context [[maybe_unused]] = nullptr) const override {
         if (!index_) {
             return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
         }

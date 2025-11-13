@@ -71,7 +71,10 @@ HnswVdpuIndexNode<DataType>::Add(const DataSetPtr dataset, std::shared_ptr<Confi
 
 template <typename DataType>
 expected<DataSetPtr>
-HnswVdpuIndexNode<DataType>::Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const {
+HnswVdpuIndexNode<DataType>::Search(const DataSetPtr dataset,
+                                    std::unique_ptr<Config> cfg,
+                                    const BitsetView& bitset,
+                                    milvus::OpContext* op_context [[maybe_unused]]) const {
     if (!index_) {
         return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
     }
@@ -155,7 +158,8 @@ HnswVdpuIndexNode<DataType>::Search(const DataSetPtr dataset, std::unique_ptr<Co
 
 template <typename DataType>
 expected<DataSetPtr>
-HnswVdpuIndexNode<DataType>::GetVectorByIds(const DataSetPtr dataset) const {
+HnswVdpuIndexNode<DataType>::GetVectorByIds(const DataSetPtr dataset,
+                                            milvus::OpContext* op_context [[maybe_unused]]) const {
     if (!index_) {
         return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
     }
