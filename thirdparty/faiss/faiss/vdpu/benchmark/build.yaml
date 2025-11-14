@@ -1,0 +1,10 @@
+build_command: "python3 run_test.py --build --benchmark"
+
+options:
+  - name: "debug"
+    description: "Enable the DEBUG macro"
+    flag: "--debug"
+
+  - name: "vdpu_mockup"
+    description: "Add VDPU mockup for testing"
+    flag: "--vdpu_mockup"

@@ -23,6 +23,12 @@ def main():
         run_coverage()
 
 def check_build_options(args):
+    if args.benchmark and not args.build:
+        raise RuntimeError("--benchmark must be used with --build")
+
+    if args.test and args.benchmark:
+        raise RuntimeError("--test and --benchmark are mutually exclusive")
+
     # check if cmake build options are used with build
     if not args.build:
         if args.debug:
@@ -75,6 +81,8 @@ def build():
 
 def run_cmake(args):
     cmake_arg = 'cmake -S . -B build '
+    if args.benchmark:
+        cmake_arg += '-DBUILD_BENCHMARKS=ON '
     if args.debug:
         cmake_arg += '-DDEBUG=ON '
     if args.asan:
@@ -148,8 +156,9 @@ def run_coverage():
 def parse_argument():
     parser = argparse.ArgumentParser()
     task_group = parser.add_argument_group('task', 'build, test, or etc')
-    task_group.add_argument("--build", help="run build before test", action="store_true")
-    task_group.add_argument("--test", help="run default unit tests and module tests", action="store_true")
+    task_group.add_argument("--build", help="build the project (includes unit tests by default)", action="store_true")
+    task_group.add_argument("--test", help="run unit tests (requires --build, mutually exclusive with --benchmark)", action="store_true")
+    task_group.add_argument("--benchmark", help="build benchmarks only (requires --build, mutually exclusive with --test)", action="store_true")
     task_group.add_argument("--clean", help="clean up the build & coverage directory", action="store_true")
 
     build_options = parser.add_argument_group('build', 'build options must be used with \'--build\'')
