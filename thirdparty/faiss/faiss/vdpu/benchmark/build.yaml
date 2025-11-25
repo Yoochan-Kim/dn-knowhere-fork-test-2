@@ -1,4 +1,4 @@
-build_command: "python3 run_test.py --build --benchmark"
+build_command: "python3 thirdparty/faiss/run_test.py --build --benchmark"
 
 options:
   - name: "debug"
