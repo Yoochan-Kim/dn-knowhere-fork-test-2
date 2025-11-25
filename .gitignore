@@ -71,3 +71,7 @@ CMakeUserPresets.json
 *.egg-info
 
 CLAUDE.md
+
+# benchmark cache files
+*.graph
+*.index

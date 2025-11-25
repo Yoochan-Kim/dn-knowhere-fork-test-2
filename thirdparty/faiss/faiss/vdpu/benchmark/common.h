@@ -1,12 +1,15 @@
 #pragma once
 
 #include <faiss/Index.h>
+#include <faiss/index_io.h>
 #include <faiss/impl/FaissException.h>
 #include <chrono>
 #include <vector>
 #include <algorithm>
 #include <string>
 #include <iostream>
+#include <fstream>
+#include <memory>
 
 #include <rt_utils/benchmark_utils.h>
 #include <rt_utils/stats_utils.h>
@@ -103,9 +106,9 @@ inline void benchmark_search_core(
 }
 
 /**
- * @brief Build index and run comprehensive search benchmark.
- * @param index Index to benchmark (externally created and configured)
- * @param dataset Benchmark dataset containing base vectors and queries
+ * @brief Run comprehensive search benchmark on pre-built index.
+ * @param index Index to benchmark (must be already built or loaded)
+ * @param dataset Benchmark dataset containing query vectors
  * @param ground_truth Ground truth labels for recall computation
  * @param topk Number of neighbors to retrieve in search
  * @param batch_size Number of queries per batch (1=single query, 0=full batch)
@@ -125,14 +128,6 @@ inline BenchmarkResult run_benchmark(
         size_t warmup_iterations = 0,
         size_t num_iterations = 1,
         bool verbose = false) {
-
-    // Build index
-    std::cout << "Building index..." << std::endl;
-    double build_time = 0.0;
-    if (!build_index(index, dataset.num_base, dataset.base_vectors, build_time)) {
-        throw std::runtime_error("Failed to build index");
-    }
-    std::cout << "Index build complete (" << build_time << " seconds)" << std::endl;
 
     // Validate batch parameters
     size_t num_queries = dataset.num_queries;
@@ -270,6 +265,75 @@ inline void add_benchmark_result(
           .add(key_prefix + "p50_latency_ms", result.p50_latency_ms)
           .add(key_prefix + "p95_latency_ms", result.p95_latency_ms)
           .add(key_prefix + "p99_latency_ms", result.p99_latency_ms);
+}
+
+/**
+ * @brief Try to load cached index if caching is enabled.
+ * @param use_cache Whether to attempt loading from cache
+ * @param cached_path Path to the cache file
+ * @return Pointer to loaded index if successful and use_cache=true, nullptr otherwise (caller owns the pointer)
+ */
+inline faiss::Index* try_load_cached_index(
+        bool use_cache,
+        const std::string& cached_path) {
+    if (!use_cache) {
+        return nullptr;
+    }
+
+    faiss::Index* index = nullptr;
+    try {
+        index = faiss::read_index(cached_path.c_str());
+    } catch (const std::exception& e) {
+        std::cerr << "Exception while loading index: " << e.what() << std::endl;
+        return nullptr;
+    }
+    std::cout << "Index loaded: " << cached_path << " (build skipped)" << std::endl;
+    return index;
+}
+
+/**
+ * @brief Save index to cache file using Faiss serialization.
+ * @param index Index to save
+ * @param path Path to the cache file
+ */
+inline void try_save_index(const faiss::Index* index, const std::string& path) {
+    try {
+        faiss::write_index(index, path.c_str());
+        std::cout << "Index saved: " << path << std::endl;
+    } catch (const std::exception& e) {
+        std::cerr << "Exception while saving index: " << e.what() << std::endl;
+    }
+}
+
+/**
+ * @brief Build index and optionally save to cache file.
+ * @param index Index to build
+ * @param dataset Benchmark dataset containing base vectors
+ * @param build_time_sec Output: total time in seconds for build
+ * @param use_index_cache Enable index cache saving
+ * @param index_cache_path Path to save index cache
+ * @return true if successful, false otherwise
+ */
+inline bool build_and_save_index(
+        faiss::Index& index,
+        const rt_utils::BenchmarkDataset<float>& dataset,
+        double& build_time_sec,
+        bool use_index_cache = false,
+        const std::string& index_cache_path = "") {
+
+    std::cout << "Building index..." << std::endl;
+    if (!build_index(index, dataset.num_base, dataset.base_vectors, build_time_sec)) {
+        std::cerr << "Failed to build index" << std::endl;
+        return false;
+    }
+    std::cout << "Index build complete (" << build_time_sec << " seconds)" << std::endl;
+
+    // Save index cache if requested
+    if (use_index_cache && !index_cache_path.empty()) {
+        try_save_index(&index, index_cache_path);
+    }
+
+    return true;
 }
 
 } // namespace faiss::vdpu

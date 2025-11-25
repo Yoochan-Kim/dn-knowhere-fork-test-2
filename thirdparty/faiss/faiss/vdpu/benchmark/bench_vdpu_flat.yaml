@@ -44,6 +44,12 @@ parameters:
   - name: "verbose"
     type: "bool"
     description: "Verbose output"
+  - name: "use_index_cache"
+    type: "bool"
+    description: "Enable index caching (save/load pre-built index)"
+  - name: "index_cache_path"
+    type: "string"
+    description: "Path to index cache file (default: ./vdpu_flat_index_cache.index)"
 
 outputs:
   - name: "recall"
