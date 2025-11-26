@@ -3,9 +3,13 @@ import os
 import subprocess
 import sys
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
 def main():
     args = parse_argument()
     check_build_options(args)
+
+    os.chdir(SCRIPT_DIR)
 
     if args.clean:
         reset_dirs()
