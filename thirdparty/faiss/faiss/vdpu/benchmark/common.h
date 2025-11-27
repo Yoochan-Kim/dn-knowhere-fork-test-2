@@ -10,9 +10,12 @@
 #include <iostream>
 #include <fstream>
 #include <memory>
+#include <thread>
+#include <future>
 
 #include <rt_utils/benchmark_utils.h>
 #include <rt_utils/stats_utils.h>
+#include <rt_utils/thread_pool.h>
 
 namespace faiss::vdpu {
 
@@ -25,6 +28,15 @@ struct BenchmarkResult {
     double p50_latency_ms;
     double p95_latency_ms;
     double p99_latency_ms;
+};
+
+/**
+ * @brief Result from a single worker thread in multithreaded benchmark.
+ */
+struct WorkerResult {
+    std::vector<double> latencies_ms;       ///< Latency of each batch processed by this worker
+    size_t num_queries_processed;           ///< Total number of queries processed by this worker
+    std::vector<faiss::idx_t> labels;       ///< Result labels for recall computation (num_queries_processed * topk)
 };
 
 /**
@@ -62,47 +74,34 @@ inline bool build_index(
 }
 
 /**
- * @brief Execute search on batches and measure per-batch latencies.
+ * @brief Execute a single batch search and measure latency.
  * @param index The index to search on (IndexFlat, IndexIVFFlat, IndexHNSW, etc.)
- * @param queries Query vectors in row-major format (num_queries * dimension)
- * @param dimension Dimensionality of vectors
+ * @param query_ptr Pointer to query vectors (batch_size * dimension)
  * @param topk Number of nearest neighbors to retrieve
- * @param batch_size Number of queries to process per batch
- * @param num_batches Number of batches to process
- * @param result_labels Output: label IDs of found neighbors (num_queries * topk)
- * @param result_distances Output: distance values of found neighbors (num_queries * topk) (pre-allocated)
- * @param latencies_ms Output: latency in milliseconds for each batch (pre-allocated)
+ * @param batch_size Number of queries in this batch
+ * @param result_labels Output: label IDs of found neighbors (batch_size * topk, pre-allocated)
+ * @param result_distances Output: distance values of found neighbors (batch_size * topk, pre-allocated)
+ * @return Latency in milliseconds for this batch
  */
-inline void benchmark_search_core(
+inline double benchmark_search_core(
         faiss::Index& index,
-        const std::vector<float>& queries,
-        size_t dimension,
+        const float* query_ptr,
         size_t topk,
         size_t batch_size,
-        size_t num_batches,
-        std::vector<faiss::idx_t>& result_labels,
-        std::vector<float>& result_distances,
-        std::vector<double>& latencies_ms) {
+        faiss::idx_t* result_labels,
+        float* result_distances) {
 
-    for (size_t batch_idx = 0; batch_idx < num_batches; ++batch_idx) {
-        size_t offset = batch_idx * batch_size;
+    auto start = std::chrono::high_resolution_clock::now();
 
-        auto start = std::chrono::high_resolution_clock::now();
-
-        try {
-            index.search(batch_size,
-                        queries.data() + offset * dimension,
-                        topk,
-                        result_distances.data() + offset * topk,
-                        result_labels.data() + offset * topk);
-        } catch (const faiss::FaissException& e) {
-            std::cerr << "Faiss exception in search at batch " << batch_idx << ": " << e.what() << std::endl;
-            throw;
-        }
-
-        auto end = std::chrono::high_resolution_clock::now();
-        latencies_ms[batch_idx] = std::chrono::duration<double, std::milli>(end - start).count();
+    try {
+        index.search(batch_size, query_ptr, topk, result_distances, result_labels);
+    } catch (const faiss::FaissException& e) {
+        std::cerr << "Faiss exception in search: " << e.what() << std::endl;
+        throw;
     }
+
+    auto end = std::chrono::high_resolution_clock::now();
+    return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
 /**
@@ -112,10 +111,11 @@ inline void benchmark_search_core(
  * @param ground_truth Ground truth labels for recall computation
  * @param topk Number of neighbors to retrieve in search
  * @param batch_size Number of queries per batch (1=single query, 0=full batch)
- * @param min_batches Minimum number of batches required (0=no minimum)
+ * @param concurrency Number of concurrent worker threads (1=single-threaded)
+ * @param duration_sec Duration in seconds for benchmark execution (must be > 0)
  * @param warmup_iterations Number of warmup runs before benchmark
- * @param num_iterations Number of benchmark iterations to measure
  * @param verbose If true, print per-batch latencies
+ * @param skip_build If true, skip index building
  * @return BenchmarkResult containing recall, QPS, and latency percentiles
  */
 inline BenchmarkResult run_benchmark(
@@ -124,65 +124,156 @@ inline BenchmarkResult run_benchmark(
         const std::vector<faiss::idx_t>& ground_truth,
         size_t topk,
         size_t batch_size = 1,
-        size_t min_batches = 0,
+        size_t concurrency = 1,
+        double duration_sec = 10.0,
         size_t warmup_iterations = 0,
-        size_t num_iterations = 1,
         bool verbose = false) {
 
-    // Validate batch parameters
     size_t num_queries = dataset.num_queries;
     if (batch_size == 0) {
         batch_size = num_queries;
     }
-    if (batch_size > num_queries) {
-        std::cerr << "Error: batch_size (" << batch_size
-                  << ") > num_queries (" << num_queries << ")" << std::endl;
-        throw std::runtime_error("batch_size exceeds num_queries");
+
+    if (warmup_iterations > 0) {
+        std::cout << "Running warmup (" << warmup_iterations << " iterations with full batch)..." << std::endl;
+        std::vector<faiss::idx_t> warmup_labels(num_queries * topk);
+        std::vector<float> warmup_distances(num_queries * topk);
+
+        for (size_t iter = 0; iter < warmup_iterations; ++iter) {
+            benchmark_search_core(index,
+                                dataset.query_vectors.data(),
+                                topk,
+                                num_queries,
+                                warmup_labels.data(),
+                                warmup_distances.data());
+        }
+        std::cout << "Warmup complete" << std::endl;
     }
 
-    size_t num_batches = num_queries / batch_size;
-    if (min_batches > 0 && num_batches < min_batches) {
-        std::cerr << "Error: Only " << num_batches << " batches available, "
-                  << "but min_batches=" << min_batches << " required." << std::endl;
-        std::cerr << "Provide at least " << (min_batches * batch_size)
-                  << " queries for batch_size=" << batch_size << std::endl;
-        throw std::runtime_error("Insufficient queries for minimum batches");
+    std::cout << "Running benchmark (concurrency=" << concurrency
+              << ", duration=" << duration_sec << "s, batch_size=" << batch_size << ")..." << std::endl;
+
+    rt_utils::ThreadPool pool(concurrency);
+    std::vector<std::future<WorkerResult>> futures(concurrency);
+
+    std::atomic<bool> run_flag{false};
+    std::atomic<size_t> ready_count{0};
+
+    auto worker_task = [&index, &dataset, &run_flag, &ready_count,
+                       topk, batch_size, num_queries]() -> WorkerResult {
+        WorkerResult result;
+        result.num_queries_processed = 0;
+
+        // Signal ready and wait for start (false → true)
+        ready_count.fetch_add(1, std::memory_order_relaxed);
+        while (!run_flag.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+
+        size_t iteration = 0;
+        std::vector<float> distances(batch_size * topk);
+        std::vector<faiss::idx_t> labels(batch_size * topk);
+
+        // Run until stop signal (true → false)
+        while (run_flag.load(std::memory_order_acquire)) {
+            size_t query_start_idx = (iteration * batch_size) % num_queries;
+            size_t current_batch_size = batch_size;
+            if (query_start_idx + batch_size > num_queries) {
+                current_batch_size = num_queries - query_start_idx;
+            }
+
+            double latency_ms = benchmark_search_core(index,
+                                                     dataset.query_vectors.data() + query_start_idx * dataset.dimension,
+                                                     topk,
+                                                     current_batch_size,
+                                                     labels.data(),
+                                                     distances.data());
+
+            // Note(yoochan.kim): push_back/insert used here because total iteration count is unknown until duration expires
+            result.latencies_ms.push_back(latency_ms);
+            result.labels.insert(result.labels.end(), labels.begin(), labels.begin() + current_batch_size * topk);
+            result.num_queries_processed += current_batch_size;
+
+            iteration++;
+        }
+
+        return result;
+    };
+
+    for (size_t worker_id = 0; worker_id < concurrency; ++worker_id) {
+        futures[worker_id] = pool.submit(worker_task);
     }
 
-    // Run benchmark
-    std::cout << "Running search benchmark..." << std::endl;
-
-    std::vector<faiss::idx_t> result_labels(num_queries * topk);
-    std::vector<float> result_distances(num_queries * topk);
-    std::vector<double> all_latencies_ms;
-    std::vector<double> batch_latencies(num_batches);
-
-    for (size_t iter = 0; iter < warmup_iterations; ++iter) {
-        benchmark_search_core(index, dataset.query_vectors, dataset.dimension, topk, batch_size, num_batches,
-                             result_labels, result_distances, batch_latencies);
+    // Wait for all workers to be ready
+    while (ready_count.load(std::memory_order_acquire) < concurrency) {
+        std::this_thread::yield();
     }
 
-    for (size_t iter = 0; iter < num_iterations; ++iter) {
-        benchmark_search_core(index, dataset.query_vectors, dataset.dimension, topk, batch_size, num_batches,
-                             result_labels, result_distances, batch_latencies);
+    auto benchmark_start = std::chrono::high_resolution_clock::now();
+    run_flag.store(true, std::memory_order_release);
+    std::this_thread::sleep_for(std::chrono::duration<double>(duration_sec));
+    run_flag.store(false, std::memory_order_release);
 
-        all_latencies_ms.insert(all_latencies_ms.end(),
-                               batch_latencies.begin(),
-                               batch_latencies.end());
+    std::vector<WorkerResult> worker_results(concurrency);
+    for (size_t i = 0; i < concurrency; ++i) {
+        worker_results[i] = futures[i].get();
     }
 
-    std::cout << "Search complete" << std::endl;
+    auto benchmark_end = std::chrono::high_resolution_clock::now();
+    double actual_duration_sec = std::chrono::duration<double>(benchmark_end - benchmark_start).count();
 
-    double recall = rt_utils::calculate_recall(ground_truth, result_labels, num_queries, topk);
+    // Calculate total sizes for efficient allocation
+    size_t total_latencies = 0;
+    size_t total_labels = 0;
+    size_t total_queries_processed = 0;
+    for (const auto& result : worker_results) {
+        total_latencies += result.latencies_ms.size();
+        total_labels += result.labels.size();
+        total_queries_processed += result.num_queries_processed;
+    }
+
+    std::vector<double> all_latencies_ms(total_latencies);
+    std::vector<faiss::idx_t> all_labels(total_labels);
+    std::vector<faiss::idx_t> all_ground_truth(total_labels);
+
+    size_t latency_offset = 0;
+    size_t label_offset = 0;
+    for (const auto& result : worker_results) {
+        std::copy(result.latencies_ms.begin(), result.latencies_ms.end(),
+                 all_latencies_ms.begin() + latency_offset);
+        std::copy(result.labels.begin(), result.labels.end(),
+                 all_labels.begin() + label_offset);
+
+        // Reconstruct ground truth for queries processed by this worker (round-robin from 0)
+        size_t num_worker_queries = result.num_queries_processed;
+        for (size_t q = 0; q < num_worker_queries; ++q) {
+            size_t query_idx = q % num_queries;
+            std::copy(ground_truth.begin() + query_idx * topk,
+                     ground_truth.begin() + (query_idx + 1) * topk,
+                     all_ground_truth.begin() + label_offset + q * topk);
+        }
+
+        latency_offset += result.latencies_ms.size();
+        label_offset += result.labels.size();
+    }
+
+    std::cout << "Search complete (processed " << total_queries_processed
+              << " queries in " << actual_duration_sec << " seconds)" << std::endl;
 
     if (verbose) {
-        for (size_t i = 0; i < all_latencies_ms.size(); ++i) {
-            std::cout << "Batch " << i << ": " << all_latencies_ms[i] << " ms" << std::endl;
+        for (size_t worker_idx = 0; worker_idx < worker_results.size(); ++worker_idx) {
+            const auto& worker = worker_results[worker_idx];
+            for (size_t batch_idx = 0; batch_idx < worker.latencies_ms.size(); ++batch_idx) {
+                std::cout << "Thread " << worker_idx << " Batch " << batch_idx
+                          << ": " << worker.latencies_ms[batch_idx] << " ms" << std::endl;
+            }
         }
     }
 
-    double total_time_ms = rt_utils::sum(all_latencies_ms);
-    double qps = (num_queries * num_iterations * 1000.0) / total_time_ms;
+    double recall = rt_utils::calculate_recall(all_ground_truth, all_labels,
+                                               total_queries_processed,
+                                               topk);
+    double qps = total_queries_processed / actual_duration_sec;
 
     return BenchmarkResult{
         recall,

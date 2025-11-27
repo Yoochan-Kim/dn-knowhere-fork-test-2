@@ -21,12 +21,13 @@ int main(int argc, char** argv) {
 
     int num_queries = 0;
     int warmup = 0;
-    int num_iterations = 1;
     int batch_size = 1;
-    int min_batches = 0;
+    int concurrency = 1;
+    double duration_sec = 10.0;
     bool verbose = false;
     bool use_index_cache = false;
     std::string index_cache_path = "./vdpu_ivfflat_index_cache.index";
+
     input.add_option("--base_vectors_path", base_vectors_path, "Path to base vectors file")->required()->check(rt_utils::ExistingFile);
     input.add_option("--query_vectors_path", query_vectors_path, "Path to query vectors file")->required()->check(rt_utils::ExistingFile);
     input.add_option("--ground_truth_path", ground_truth_path, "Path to ground truth file")->required()->check(rt_utils::ExistingFile);
@@ -43,9 +44,9 @@ int main(int argc, char** argv) {
 
     input.add_option("--num_queries", num_queries, "Number of queries to run (0 for all)")->check(rt_utils::NonNegativeNumber);
     input.add_option("--warmup", warmup, "Number of warmup iterations")->check(rt_utils::NonNegativeNumber);
-    input.add_option("--num_iterations", num_iterations, "Number of benchmark iterations")->check(rt_utils::PositiveNumber);
     input.add_option("--batch_size", batch_size, "Batch size for queries (1=single, 0=full batch)")->check(rt_utils::NonNegativeNumber);
-    input.add_option("--min_batches", min_batches, "Minimum number of full batches required (0=no requirement)")->check(rt_utils::NonNegativeNumber);
+    input.add_option("--concurrency", concurrency, "Number of concurrent worker threads")->check(rt_utils::PositiveNumber);
+    input.add_option("--duration_sec", duration_sec, "Duration in seconds for benchmark execution")->check(rt_utils::PositiveNumber);
     input.add_option("--verbose", verbose, "Verbose output");
     input.add_option("--use_index_cache", use_index_cache, "Enable index caching (save/load pre-built index)");
     input.add_option("--index_cache_path", index_cache_path, "Path to index cache file (default: ./vdpu_ivfflat_index_cache.index)");
@@ -94,7 +95,7 @@ int main(int argc, char** argv) {
 
     auto result = faiss::vdpu::run_benchmark(
         *index, dataset, ground_truth, k,
-        batch_size, min_batches, warmup, num_iterations, verbose);
+        batch_size, concurrency, duration_sec, warmup, verbose);
     faiss::vdpu::add_benchmark_result(output, result);
 
     output.print();
