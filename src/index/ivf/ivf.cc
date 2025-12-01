@@ -28,7 +28,6 @@
 #include "index/ivf/ivfrbq_wrapper.h"
 #include "io/memory_io.h"
 #include "knowhere/bitsetview_idselector.h"
-#include "knowhere/comp/thread_pool.h"
 #include "knowhere/dataset.h"
 #include "knowhere/expected.h"
 #include "knowhere/feature.h"
@@ -37,6 +36,7 @@
 #include "knowhere/index/index_node_data_mock_wrapper.h"
 #include "knowhere/log.h"
 #include "knowhere/range_util.h"
+#include "knowhere/thread_pool.h"
 #include "knowhere/utils.h"
 
 namespace knowhere {
@@ -76,14 +76,25 @@ class IvfIndexNode : public IndexNode {
     Status
     Add(const DataSetPtr dataset, std::shared_ptr<Config> cfg, bool use_knowhere_build_pool) override;
     expected<DataSetPtr>
-    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override;
+    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
+           milvus::OpContext* op_context) const override;
     expected<DataSetPtr>
-    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override;
+    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
+                milvus::OpContext* op_context) const override;
+    static constexpr bool
+    is_ann_iterator_supported() {
+        return (std::is_same<faiss::IndexIVFFlatCC, IndexType>::value ||
+                std::is_same<faiss::IndexIVFFlat, IndexType>::value ||
+                std::is_same<faiss::IndexIVFScalarQuantizer, IndexType>::value ||
+                std::is_same<faiss::IndexIVFScalarQuantizerCC, IndexType>::value ||
+                std::is_same<faiss::IndexScaNN, IndexType>::value ||
+                std::is_same<IndexIVFRaBitQWrapper, IndexType>::value);
+    }
     expected<std::vector<IndexNode::IteratorPtr>>
     AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
-                bool use_knowhere_search_pool) const override;
+                bool use_knowhere_search_pool, milvus::OpContext* op_context) const override;
     expected<DataSetPtr>
-    GetVectorByIds(const DataSetPtr dataset) const override;
+    GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const override;
 
     static Status
     StaticConfigCheck(const Config& cfg, PARAM_TYPE paramType, std::string& msg) {
@@ -167,7 +178,7 @@ class IvfIndexNode : public IndexNode {
     }
     Status
     Serialize(BinarySet& binset) const override {
-        return this->SerializeImpl(binset, typename IndexDispatch<IndexType>::Tag{});
+        return this->SerializeImpl(binset);
     }
     Status
     Deserialize(const BinarySet& binset, std::shared_ptr<Config> cfg) override;
@@ -312,10 +323,7 @@ class IvfIndexNode : public IndexNode {
     GetIndexMetaImpl(std::unique_ptr<Config> cfg, IVFFlatTag) const;
 
     Status
-    SerializeImpl(BinarySet& binset, IVFBaseTag) const;
-
-    Status
-    SerializeImpl(BinarySet& binset, IVFFlatTag) const;
+    SerializeImpl(BinarySet& binset) const;
 
     Status
     TrainInternal(const DataSetPtr dataset, std::shared_ptr<Config> cfg);
@@ -725,7 +733,7 @@ IvfIndexNode<DataType, IndexType>::Add(const DataSetPtr dataset, std::shared_ptr
 template <typename DataType, typename IndexType>
 expected<DataSetPtr>
 IvfIndexNode<DataType, IndexType>::Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg,
-                                          const BitsetView& bitset) const {
+                                          const BitsetView& bitset, milvus::OpContext* op_context) const {
     if (!this->index_) {
         LOG_KNOWHERE_WARNING_ << "search on empty index";
         return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
@@ -900,7 +908,12 @@ IvfIndexNode<DataType, IndexType>::Search(const DataSetPtr dataset, std::unique_
 template <typename DataType, typename IndexType>
 expected<DataSetPtr>
 IvfIndexNode<DataType, IndexType>::RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg,
-                                               const BitsetView& bitset) const {
+                                               const BitsetView& bitset, milvus::OpContext* op_context) const {
+    // if support ann_iterator, use iterator-based range_search (IndexNode::RangeSearch)
+    constexpr bool use_iterator_for_range_search = is_ann_iterator_supported();
+    if (use_iterator_for_range_search) {
+        return IndexNode::RangeSearch(dataset, std::move(cfg), bitset);
+    }
     if (!this->index_) {
         LOG_KNOWHERE_WARNING_ << "range search on empty index";
         return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
@@ -1055,7 +1068,8 @@ IvfIndexNode<DataType, IndexType>::RangeSearch(const DataSetPtr dataset, std::un
 template <typename DataType, typename IndexType>
 expected<std::vector<IndexNode::IteratorPtr>>
 IvfIndexNode<DataType, IndexType>::AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> cfg,
-                                               const BitsetView& bitset, bool use_knowhere_search_pool) const {
+                                               const BitsetView& bitset, bool use_knowhere_search_pool,
+                                               milvus::OpContext* op_context) const {
     if (!index_) {
         LOG_KNOWHERE_WARNING_ << "creating iterator on empty index";
         return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::empty_index, "index not loaded");
@@ -1064,13 +1078,7 @@ IvfIndexNode<DataType, IndexType>::AnnIterator(const DataSetPtr dataset, std::un
         LOG_KNOWHERE_WARNING_ << "index not trained";
         return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::index_not_trained, "index not trained");
     }
-    // only support IVFFlat, IVFFlatCC, IVF_SQ8 and IVF_SQ_CC;
-    if constexpr (!std::is_same<faiss::IndexIVFFlatCC, IndexType>::value &&
-                  !std::is_same<faiss::IndexIVFFlat, IndexType>::value &&
-                  !std::is_same<faiss::IndexIVFScalarQuantizer, IndexType>::value &&
-                  !std::is_same<faiss::IndexIVFScalarQuantizerCC, IndexType>::value &&
-                  !std::is_same<faiss::IndexScaNN, IndexType>::value &&
-                  !std::is_same<IndexIVFRaBitQWrapper, IndexType>::value) {
+    if constexpr (!is_ann_iterator_supported()) {
         LOG_KNOWHERE_WARNING_ << "Current index_type: " << Type()
                               << ", only IVFFlat, IVFFlatCC, IVF_SQ8, IVF_SQ_CC, SCANN and IVFRABITQ support Iterator.";
         return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::not_implemented, "index not supported");
@@ -1121,7 +1129,7 @@ IvfIndexNode<DataType, IndexType>::AnnIterator(const DataSetPtr dataset, std::un
 
 template <typename DataType, typename IndexType>
 expected<DataSetPtr>
-IvfIndexNode<DataType, IndexType>::GetVectorByIds(const DataSetPtr dataset) const {
+IvfIndexNode<DataType, IndexType>::GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const {
     if (!this->index_) {
         return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
     }
@@ -1231,7 +1239,7 @@ IvfIndexNode<DataType, IndexType>::GetIndexMetaImpl(std::unique_ptr<Config>, IVF
 
 template <typename DataType, typename IndexType>
 Status
-IvfIndexNode<DataType, IndexType>::SerializeImpl(BinarySet& binset, IVFBaseTag) const {
+IvfIndexNode<DataType, IndexType>::SerializeImpl(BinarySet& binset) const {
     try {
         if (!this->index_) {
             LOG_KNOWHERE_WARNING_ << "index can not be serialized for empty index";
@@ -1247,53 +1255,6 @@ IvfIndexNode<DataType, IndexType>::SerializeImpl(BinarySet& binset, IVFBaseTag) 
         }
         std::shared_ptr<uint8_t[]> data(writer.data());
         binset.Append(Type(), data, writer.tellg());
-        return Status::success;
-    } catch (const std::exception& e) {
-        LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
-        return Status::faiss_inner_error;
-    }
-}
-
-template <typename DataType, typename IndexType>
-Status
-IvfIndexNode<DataType, IndexType>::SerializeImpl(BinarySet& binset, IVFFlatTag) const {
-    try {
-        if (!this->index_) {
-            LOG_KNOWHERE_WARNING_ << "index can not be serialized for empty index";
-            return Status::empty_index;
-        }
-        MemoryIOWriter writer;
-        LOG_KNOWHERE_INFO_ << "request version " << this->version_.VersionNumber();
-        if (this->version_ <= Version::GetMinimalVersion()) {
-            faiss::write_index_nm(index_.get(), &writer);
-            LOG_KNOWHERE_INFO_ << "write IVF_FLAT_NM, file size " << writer.tellg();
-        } else {
-            faiss::write_index(index_.get(), &writer);
-            LOG_KNOWHERE_INFO_ << "write IVF_FLAT, file size " << writer.tellg();
-        }
-        std::shared_ptr<uint8_t[]> index_data_ptr(writer.data());
-        binset.Append(Type(), index_data_ptr, writer.tellg());
-
-        // append raw data for backward compatible
-        if (this->version_ <= Version::GetMinimalVersion()) {
-            size_t dim = index_->d;
-            size_t rows = index_->ntotal;
-            size_t raw_data_size = dim * rows * sizeof(float);
-            auto raw_data = std::make_unique<uint8_t[]>(raw_data_size);
-            for (size_t i = 0; i < index_->nlist; i++) {
-                size_t list_size = index_->invlists->list_size(i);
-                const faiss::idx_t* ids = index_->invlists->get_ids(i);
-                const uint8_t* codes = index_->invlists->get_codes(i);
-                for (size_t j = 0; j < list_size; j++) {
-                    faiss::idx_t id = ids[j];
-                    const uint8_t* src = codes + j * dim * sizeof(float);
-                    uint8_t* dst = raw_data.get() + id * dim * sizeof(float);
-                    memcpy(dst, src, dim * sizeof(float));
-                }
-            }
-            binset.Append("RAW_DATA", std::move(raw_data), raw_data_size);
-            LOG_KNOWHERE_INFO_ << "append raw data for IVF_FLAT_NM, size " << raw_data_size;
-        }
         return Status::success;
     } catch (const std::exception& e) {
         LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
@@ -1330,17 +1291,7 @@ IvfIndexNode<DataType, IndexType>::Deserialize(const BinarySet& binset, std::sha
             index_ = std::move(index_wr);
         } else {
             // the default case for a regular index
-            if constexpr (std::is_same<IndexType, faiss::IndexIVFFlat>::value) {
-                if (this->version_ <= Version::GetMinimalVersion()) {
-                    auto raw_binary = binset.GetByName("RAW_DATA");
-                    const BaseConfig& base_cfg = static_cast<const BaseConfig&>(*cfg);
-                    ConvertIVFFlat(binset, base_cfg.metric_type.value(), raw_binary->data.get(), raw_binary->size);
-                    // after conversion, binary size and data will be updated
-                    reader.data_ = binary->data.get();
-                    reader.total_ = binary->size;
-                }
-                index_.reset(static_cast<faiss::IndexIVFFlat*>(faiss::read_index(&reader)));
-            } else if constexpr (std::is_same<IndexType, faiss::IndexBinaryIVF>::value) {
+            if constexpr (std::is_same<IndexType, faiss::IndexBinaryIVF>::value) {
                 index_.reset(static_cast<IndexType*>(faiss::read_index_binary(&reader)));
             } else {
                 index_.reset(static_cast<IndexType*>(faiss::read_index(&reader)));
@@ -1441,6 +1392,7 @@ KNOWHERE_MOCK_REGISTER_DENSE_INT_GLOBAL(IVF_SQ8, IvfIndexNode, knowhere::feature
 KNOWHERE_MOCK_REGISTER_DENSE_INT_GLOBAL(IVF_SQ_CC, IvfIndexNode, knowhere::feature::NONE,
                                         faiss::IndexIVFScalarQuantizerCC)
 // faiss index + data view refiner combination
-KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(SCANN_DVR, IndexNodeWithDataViewRefiner, knowhere::feature::NONE,
+KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(SCANN_DVR, IndexNodeWithDataViewRefiner,
+                                                knowhere::feature::NONE | knowhere::feature::EMB_LIST,
                                                 IvfIndexNode<fp32, faiss::IndexScaNN>)
 }  // namespace knowhere

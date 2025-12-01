@@ -21,8 +21,8 @@ namespace knowhere {
 namespace {
 static constexpr int32_t default_version = 0;
 static constexpr int32_t minimal_version = 0;
-static constexpr int32_t current_version = 6;
-static constexpr int32_t maximum_version = 7;
+static constexpr int32_t current_version = 8;
+static constexpr int32_t maximum_version = 9;
 }  // namespace
 
 class Version {
@@ -73,6 +73,11 @@ class Version {
     friend bool
     operator<=(const Version& lhs, const Version& rhs) {
         return lhs.version_ <= rhs.version_;
+    }
+
+    friend bool
+    operator>=(const Version& lhs, const Version& rhs) {
+        return lhs.version_ >= rhs.version_;
     }
 
  private:

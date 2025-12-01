@@ -18,9 +18,11 @@
 #include "faiss/utils/binary_distances.h"
 #include "faiss/utils/distances.h"
 #include "faiss/utils/distances_typed.h"
+#include "index/minhash/minhash_util.h"
 #include "knowhere/bitsetview_idselector.h"
-#include "knowhere/comp/thread_pool.h"
+#include "knowhere/comp/task.h"
 #include "knowhere/config.h"
+#include "knowhere/emb_list_utils.h"
 #include "knowhere/expected.h"
 #include "knowhere/index/index_node.h"
 #include "knowhere/log.h"
@@ -105,159 +107,32 @@ GetVecNorms(const DataSetPtr& base) {
 template <typename DataType>
 expected<DataSetPtr>
 BruteForce::Search(const DataSetPtr base_dataset, const DataSetPtr query_dataset, const Json& config,
-                   const BitsetView& bitset) {
-    auto xb = base_dataset->GetTensor();
-    auto nb = base_dataset->GetRows();
-    auto xb_id_offset = base_dataset->GetTensorBeginId();
-    auto dim = base_dataset->GetDim();
-
-    auto xq = query_dataset->GetTensor();
-    auto nq = query_dataset->GetRows();
-
+                   const BitsetView& bitset_, milvus::OpContext* op_context) {
     BruteForceConfig cfg;
     std::string msg;
     auto status = Config::Load(cfg, config, knowhere::SEARCH, &msg);
     if (status != Status::success) {
         return expected<DataSetPtr>::Err(status, msg);
     }
-
-#if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
-    // LCOV_EXCL_START
-    std::shared_ptr<tracer::trace::Span> span = nullptr;
-    if (cfg.trace_id.has_value()) {
-        auto trace_id_str = tracer::GetIDFromHexStr(cfg.trace_id.value());
-        auto span_id_str = tracer::GetIDFromHexStr(cfg.span_id.value());
-        auto ctx = tracer::TraceContext{(uint8_t*)trace_id_str.c_str(), (uint8_t*)span_id_str.c_str(),
-                                        (uint8_t)cfg.trace_flags.value()};
-        span = tracer::StartSpan("knowhere bf search", &ctx);
-        span->SetAttribute(meta::METRIC_TYPE, cfg.metric_type.value());
-        span->SetAttribute(meta::TOPK, cfg.k.value());
-        span->SetAttribute(meta::ROWS, nb);
-        span->SetAttribute(meta::DIM, dim);
-        span->SetAttribute(meta::NQ, nq);
+    auto metric_is_emb_list = get_el_metric_type(cfg.metric_type.value()).has_value();
+    auto query_emb_list_offset = query_dataset->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET);
+    if (metric_is_emb_list && query_emb_list_offset == nullptr) {
+        return expected<DataSetPtr>::Err(Status::invalid_args,
+                                         "metric type is emb_list, but missing emb_list offset in query dataset");
     }
-    // LCOV_EXCL_STOP
-#endif
-
-    std::string metric_str = cfg.metric_type.value();
-    auto result = Str2FaissMetricType(metric_str);
-    if (result.error() != Status::success) {
-        return expected<DataSetPtr>::Err(result.error(), result.what());
-    }
-    faiss::MetricType faiss_metric_type = result.value();
-    bool is_cosine = IsMetricType(metric_str, metric::COSINE);
-
+    // if emb_list, nq = num of emb_list; if not, nq = num of query vectors
+    auto nq = metric_is_emb_list ? EmbListOffset(query_emb_list_offset, query_dataset->GetRows()).num_el()
+                                 : query_dataset->GetRows();
     int topk = cfg.k.value();
     auto labels = std::make_unique<int64_t[]>(nq * topk);
     auto distances = std::make_unique<float[]>(nq * topk);
-    std::unique_ptr<float[]> norms = is_cosine ? GetVecNorms<DataType>(base_dataset) : nullptr;
-    auto pool = ThreadPool::GetGlobalSearchThreadPool();
-    std::vector<folly::Future<Status>> futs;
-    futs.reserve(nq);
-    for (int i = 0; i < nq; ++i) {
-        futs.emplace_back(pool->push([&, index = i, labels_ptr = labels.get(), distances_ptr = distances.get()] {
-            ThreadPool::ScopedSearchOmpSetter setter(1);
-            auto cur_labels = labels_ptr + topk * index;
-            auto cur_distances = distances_ptr + topk * index;
 
-            BitsetViewIDSelector bw_idselector(bitset, xb_id_offset);
-            faiss::IDSelector* id_selector = (bitset.empty()) ? nullptr : &bw_idselector;
-
-            switch (faiss_metric_type) {
-                case faiss::METRIC_L2: {
-                    [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
-                    if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
-                        faiss::knn_L2sqr(cur_query, (const float*)xb, dim, 1, nb, topk, cur_distances, cur_labels,
-                                         nullptr, id_selector);
-                    } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
-                        faiss::knn_L2sqr_typed(cur_query, (const DataType*)xb, dim, 1, nb, topk, cur_distances,
-                                               cur_labels, nullptr, id_selector);
-                    } else {
-                        LOG_KNOWHERE_ERROR_ << "Metric L2 not supported for current vector type";
-                        return Status::faiss_inner_error;
-                    }
-                    break;
-                }
-                case faiss::METRIC_INNER_PRODUCT: {
-                    [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
-                    if (is_cosine) {
-                        if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
-                            auto copied_query = CopyAndNormalizeVecs(cur_query, 1, dim);
-                            faiss::knn_cosine(copied_query.get(), (const float*)xb, norms.get(), dim, 1, nb, topk,
-                                              cur_distances, cur_labels, id_selector);
-                        } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
-                            // normalize query vector may cause precision loss, so div query norms in apply function
-                            faiss::knn_cosine_typed(cur_query, (const DataType*)xb, norms.get(), dim, 1, nb, topk,
-                                                    cur_distances, cur_labels, id_selector);
-                        } else {
-                            LOG_KNOWHERE_ERROR_ << "Metric COSINE not supported for current vector type";
-                            return Status::faiss_inner_error;
-                        }
-                    } else {
-                        if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
-                            faiss::knn_inner_product(cur_query, (const float*)xb, dim, 1, nb, topk, cur_distances,
-                                                     cur_labels, id_selector);
-                        } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
-                            faiss::knn_inner_product_typed(cur_query, (const DataType*)xb, dim, 1, nb, topk,
-                                                           cur_distances, cur_labels, id_selector);
-                        } else {
-                            LOG_KNOWHERE_ERROR_ << "Metric IP not supported for current vector type";
-                            return Status::faiss_inner_error;
-                        }
-                    }
-                    break;
-                }
-                case faiss::METRIC_Jaccard: {
-                    auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
-                    faiss::float_maxheap_array_t res = {size_t(1), size_t(topk), cur_labels, cur_distances};
-                    binary_knn_hc(faiss::METRIC_Jaccard, &res, cur_query, (const uint8_t*)xb, nb, dim / 8, id_selector);
-                    break;
-                }
-                case faiss::METRIC_Hamming: {
-                    auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
-                    std::vector<int32_t> int_distances(topk);
-                    faiss::int_maxheap_array_t res = {size_t(1), size_t(topk), cur_labels, int_distances.data()};
-                    binary_knn_hc(faiss::METRIC_Hamming, &res, (const uint8_t*)cur_query, (const uint8_t*)xb, nb,
-                                  dim / 8, id_selector);
-                    for (int i = 0; i < topk; ++i) {
-                        cur_distances[i] = int_distances[i];
-                    }
-                    break;
-                }
-                case faiss::METRIC_Substructure:
-                case faiss::METRIC_Superstructure: {
-                    // only matched ids will be chosen, not to use heap
-                    auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
-                    binary_knn_mc(faiss_metric_type, cur_query, (const uint8_t*)xb, 1, nb, topk, dim / 8, cur_distances,
-                                  cur_labels, id_selector);
-                    break;
-                }
-                default: {
-                    LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << cfg.metric_type.value();
-                    return Status::invalid_metric_type;
-                }
-            }
-            return Status::success;
-        }));
-    }
-    auto ret = WaitAllSuccess(futs);
-    if (ret != Status::success) {
-        return expected<DataSetPtr>::Err(ret, "failed to brute force search");
-    }
-    if (xb_id_offset != 0) {
-        for (auto i = 0; i < nq * topk; i++) {
-            labels[i] = labels[i] == -1 ? -1 : labels[i] + xb_id_offset;
-        }
+    auto search_status = SearchWithBuf<DataType>(base_dataset, query_dataset, labels.get(), distances.get(), config,
+                                                 bitset_, op_context);
+    if (search_status != Status::success) {
+        return expected<DataSetPtr>::Err(search_status, "search with buf failed");
     }
     auto res = GenResultDataSet(nq, cfg.k.value(), std::move(labels), std::move(distances));
-
-#if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
-    // LCOV_EXCL_START
-    if (cfg.trace_id.has_value()) {
-        span->End();
-    }
-    // LCOV_EXCL_STOP
-#endif
 
     return res;
 }
@@ -265,14 +140,23 @@ BruteForce::Search(const DataSetPtr base_dataset, const DataSetPtr query_dataset
 template <typename DataType>
 Status
 BruteForce::SearchWithBuf(const DataSetPtr base_dataset, const DataSetPtr query_dataset, int64_t* ids, float* dis,
-                          const Json& config, const BitsetView& bitset) {
+                          const Json& config, const BitsetView& bitset_, milvus::OpContext* op_context) {
     auto xb = base_dataset->GetTensor();
     auto nb = base_dataset->GetRows();
     auto dim = base_dataset->GetDim();
+    bool base_data_is_emb_list = base_dataset->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET) != nullptr;
     auto xb_id_offset = base_dataset->GetTensorBeginId();
+    BitsetView bitset = bitset_;
+    bitset.set_id_offset(xb_id_offset);
 
     auto xq = query_dataset->GetTensor();
     auto nq = query_dataset->GetRows();
+    bool query_is_emb_list = query_dataset->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET) != nullptr;
+    if (base_data_is_emb_list != query_is_emb_list) {
+        LOG_KNOWHERE_ERROR_ << "base dataset and query must be both emb_list or not";
+        return Status::invalid_args;
+    }
+    auto base_and_query_are_emb_list = base_data_is_emb_list;
 
     BruteForceConfig cfg;
     RETURN_IF_ERROR(Config::Load(cfg, config, knowhere::SEARCH));
@@ -296,107 +180,320 @@ BruteForce::SearchWithBuf(const DataSetPtr base_dataset, const DataSetPtr query_
 #endif
 
     std::string metric_str = cfg.metric_type.value();
-    auto result = Str2FaissMetricType(cfg.metric_type.value());
-    if (result.error() != Status::success) {
-        return result.error();
-    }
-    faiss::MetricType faiss_metric_type = result.value();
-    bool is_cosine = IsMetricType(metric_str, metric::COSINE);
+    auto topk = cfg.k.value();
 
-    int topk = cfg.k.value();
-    auto labels = ids;
-    auto distances = dis;
+    if (base_and_query_are_emb_list) {
+        auto el_metric_type_or = get_el_metric_type(metric_str);
+        if (!el_metric_type_or.has_value()) {
+            LOG_KNOWHERE_ERROR_ << "base data and query data are emb_list, but metric type not supported for emb_list: "
+                                << metric_str;
+            return Status::invalid_metric_type;
+        }
+        auto el_metric_type = el_metric_type_or.value();
+        auto el_agg_func_or = get_emb_list_agg_func(el_metric_type);
+        if (!el_agg_func_or.has_value()) {
+            LOG_KNOWHERE_ERROR_ << "Invalid emb list aggeration function for metric type: " << el_metric_type;
+            return Status::brute_force_inner_error;
+        }
+        auto el_agg_func = el_agg_func_or.value();
+        auto el_sub_metric_type_or = get_sub_metric_type(metric_str);
+        if (!el_sub_metric_type_or.has_value()) {
+            LOG_KNOWHERE_ERROR_ << "Invalid emb list sub metric type for metric type: " << el_metric_type;
+            return Status::brute_force_inner_error;
+        }
+        auto el_sub_metric_type = el_sub_metric_type_or.value();
+        bool larger_is_closer = true;
+        if (el_sub_metric_type == metric::L2 || el_sub_metric_type == metric::HAMMING ||
+            el_sub_metric_type == metric::JACCARD) {
+            larger_is_closer = false;
+        }
+        auto base_el_offset = EmbListOffset(base_dataset->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET), nb);
+        auto query_el_offset = EmbListOffset(query_dataset->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET), nq);
+        auto num_base_el = base_el_offset.num_el();
+        auto num_query_el = query_el_offset.num_el();
 
-    std::unique_ptr<float[]> norms = is_cosine ? GetVecNorms<DataType>(base_dataset) : nullptr;
-    auto pool = ThreadPool::GetGlobalSearchThreadPool();
-    std::vector<folly::Future<Status>> futs;
-    futs.reserve(nq);
-    for (int i = 0; i < nq; ++i) {
-        futs.emplace_back(pool->push([&, index = i] {
-            ThreadPool::ScopedSearchOmpSetter setter(1);
-            auto cur_labels = labels + topk * index;
-            auto cur_distances = distances + topk * index;
+        auto pool = ThreadPool::GetGlobalSearchThreadPool();
+        std::vector<folly::Future<Status>> futs;
+        futs.reserve(num_query_el);
 
-            BitsetViewIDSelector bw_idselector(bitset, xb_id_offset);
-            faiss::IDSelector* id_selector = (bitset.empty()) ? nullptr : &bw_idselector;
-            switch (faiss_metric_type) {
-                case faiss::METRIC_L2: {
-                    [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
-                    if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
-                        faiss::knn_L2sqr(cur_query, (const float*)xb, dim, 1, nb, topk, cur_distances, cur_labels,
-                                         nullptr, id_selector);
-                    } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
-                        faiss::knn_L2sqr_typed(cur_query, (const DataType*)xb, dim, 1, nb, topk, cur_distances,
-                                               cur_labels, nullptr, id_selector);
-                    } else {
-                        LOG_KNOWHERE_ERROR_ << "Metric L2 not supported for current vector type";
-                        return Status::faiss_inner_error;
-                    }
-                    break;
-                }
-                case faiss::METRIC_INNER_PRODUCT: {
-                    [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
-                    if (is_cosine) {
-                        if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
-                            auto copied_query = CopyAndNormalizeVecs(cur_query, 1, dim);
-                            faiss::knn_cosine(copied_query.get(), (const float*)xb, norms.get(), dim, 1, nb, topk,
-                                              cur_distances, cur_labels, id_selector);
-                        } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
-                            // normalize query vector may cause precision loss, so div query norms in apply function
-                            faiss::knn_cosine_typed(cur_query, (const DataType*)xb, norms.get(), dim, 1, nb, topk,
-                                                    cur_distances, cur_labels, id_selector);
-                        } else {
-                            LOG_KNOWHERE_ERROR_ << "Metric COSINE not supported for current vector type";
-                            return Status::faiss_inner_error;
+        for (size_t query_el_i = 0; query_el_i < num_query_el; query_el_i++) {
+            futs.emplace_back(pool->push([&, query_el_idx = query_el_i] {
+                ThreadPool::ScopedSearchOmpSetter setter(1);
+                std::priority_queue<DistId, std::vector<DistId>, std::greater<>> minheap;
+                std::priority_queue<DistId, std::vector<DistId>, std::less<>> maxheap;
+                for (size_t base_el_idx = 0; base_el_idx < num_base_el; base_el_idx++) {
+                    if (bitset.empty() || !bitset.test(base_el_idx)) {
+                        auto num_base_vectors =
+                            base_el_offset.offset[base_el_idx + 1] - base_el_offset.offset[base_el_idx];
+                        assert(num_base_vectors >= 0);
+                        auto num_query_vectors =
+                            query_el_offset.offset[query_el_idx + 1] - query_el_offset.offset[query_el_idx];
+                        assert(num_query_vectors >= 0);
+                        auto distances = std::make_unique<float[]>(num_query_vectors * num_base_vectors);
+
+                        auto code_size = dim;
+                        if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+                            code_size = (dim + 7) / 8;
                         }
-                    } else {
-                        if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
-                            faiss::knn_inner_product(cur_query, (const float*)xb, dim, 1, nb, topk, cur_distances,
-                                                     cur_labels, id_selector);
-                        } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
-                            faiss::knn_inner_product_typed(cur_query, (const DataType*)xb, dim, 1, nb, topk,
-                                                           cur_distances, cur_labels, id_selector);
+                        auto cur_query = (const DataType*)xq + query_el_offset.offset[query_el_idx] * code_size;
+                        auto cur_base = (const DataType*)xb + base_el_offset.offset[base_el_idx] * code_size;
+
+                        if (IsMetricType(el_sub_metric_type, metric::COSINE)) {
+                            if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
+                                auto copied_query = CopyAndNormalizeVecs(cur_query, num_query_vectors, dim);
+                                faiss::all_cosine_distances(copied_query.get(), cur_base, nullptr, dim,
+                                                            num_query_vectors, num_base_vectors, distances.get(),
+                                                            nullptr);
+                            } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
+                                faiss::all_cosine_distances_typed(cur_query, cur_base, nullptr, dim, num_query_vectors,
+                                                                  num_base_vectors, distances.get(), nullptr);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric COSINE not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
+                        } else if (IsMetricType(el_sub_metric_type, metric::IP)) {
+                            if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
+                                faiss::all_inner_product_distances(cur_query, cur_base, dim, num_query_vectors,
+                                                                   num_base_vectors, distances.get(), nullptr);
+                            } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
+                                faiss::all_inner_product_distances_typed(cur_query, cur_base, dim, num_query_vectors,
+                                                                         num_base_vectors, distances.get(), nullptr);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric IP not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
+                        } else if (IsMetricType(el_sub_metric_type, metric::L2)) {
+                            if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
+                                faiss::all_L2sqr_distances(cur_query, cur_base, dim, num_query_vectors,
+                                                           num_base_vectors, distances.get(), nullptr, nullptr);
+                            } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
+                                faiss::all_L2sqr_distances_typed(cur_query, cur_base, dim, num_query_vectors,
+                                                                 num_base_vectors, distances.get(), nullptr, nullptr);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric L2 not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
+                        } else if (IsMetricType(el_sub_metric_type, metric::JACCARD)) {
+                            if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+                                faiss::all_jaccard_distances(cur_query, cur_base, code_size, num_query_vectors,
+                                                             num_base_vectors, distances.get(), nullptr);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric JACCARD not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
+                        } else if (IsMetricType(el_sub_metric_type, metric::HAMMING)) {
+                            if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+                                faiss::all_hamming_distances(cur_query, cur_base, code_size, num_query_vectors,
+                                                             num_base_vectors, distances.get(), nullptr);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric HAMMING not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
                         } else {
-                            LOG_KNOWHERE_ERROR_ << "Metric IP not supported for current vector type";
-                            return Status::faiss_inner_error;
+                            LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << el_sub_metric_type;
+                            return Status::invalid_metric_type;
+                        }
+
+                        auto score_or =
+                            el_agg_func(distances.get(), num_query_vectors, num_base_vectors, larger_is_closer);
+                        if (!score_or.has_value()) {
+                            LOG_KNOWHERE_WARNING_ << "get_sum_max_sim failed, num_query_vectors: " << num_query_vectors
+                                                  << ", num_base_vectors: " << num_base_vectors;
+                            return Status::brute_force_inner_error;
+                        }
+                        auto score = score_or.value();
+                        if (larger_is_closer) {
+                            if (minheap.size() < (size_t)topk) {
+                                minheap.emplace((int64_t)base_el_idx + xb_id_offset, score);
+                            } else {
+                                if (score > minheap.top().val) {
+                                    minheap.pop();
+                                    minheap.emplace((int64_t)base_el_idx + xb_id_offset, score);
+                                }
+                            }
+                        } else {
+                            if (maxheap.size() < (size_t)topk) {
+                                maxheap.emplace((int64_t)base_el_idx + xb_id_offset, score);
+                            } else {
+                                if (score < maxheap.top().val) {
+                                    maxheap.pop();
+                                    maxheap.emplace((int64_t)base_el_idx + xb_id_offset, score);
+                                }
+                            }
                         }
                     }
-                    break;
                 }
-                case faiss::METRIC_Jaccard: {
-                    auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
-                    faiss::float_maxheap_array_t res = {size_t(1), size_t(topk), cur_labels, cur_distances};
-                    binary_knn_hc(faiss::METRIC_Jaccard, &res, cur_query, (const uint8_t*)xb, nb, dim / 8, id_selector);
-                    break;
-                }
-                case faiss::METRIC_Hamming: {
-                    auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
-                    std::vector<int32_t> int_distances(topk);
-                    faiss::int_maxheap_array_t res = {size_t(1), size_t(topk), cur_labels, int_distances.data()};
-                    binary_knn_hc(faiss::METRIC_Hamming, &res, (const uint8_t*)cur_query, (const uint8_t*)xb, nb,
-                                  dim / 8, id_selector);
-                    for (int i = 0; i < topk; ++i) {
-                        cur_distances[i] = int_distances[i];
+                size_t real_el_k = 0;
+                if (larger_is_closer) {
+                    real_el_k = minheap.size();
+                    for (size_t j = 0; j < real_el_k; j++) {
+                        auto& a = minheap.top();
+                        ids[query_el_idx * topk + real_el_k - j - 1] = a.id;
+                        dis[query_el_idx * topk + real_el_k - j - 1] = a.val;
+                        minheap.pop();
                     }
-                    break;
+                    for (size_t j = real_el_k; j < (size_t)topk; j++) {
+                        ids[query_el_idx * topk + j] = -1;
+                        dis[query_el_idx * topk + j] = std::numeric_limits<float>::min();
+                    }
+                } else {
+                    real_el_k = maxheap.size();
+                    for (size_t j = 0; j < real_el_k; j++) {
+                        auto& a = maxheap.top();
+                        ids[query_el_idx * topk + real_el_k - j - 1] = a.id;
+                        dis[query_el_idx * topk + real_el_k - j - 1] = a.val;
+                        maxheap.pop();
+                    }
+                    for (size_t j = real_el_k; j < (size_t)topk; j++) {
+                        ids[query_el_idx * topk + j] = -1;
+                        dis[query_el_idx * topk + j] = std::numeric_limits<float>::max();
+                    }
                 }
-                case faiss::METRIC_Substructure:
-                case faiss::METRIC_Superstructure: {
-                    // only matched ids will be chosen, not to use heap
-                    auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
-                    binary_knn_mc(faiss_metric_type, cur_query, (const uint8_t*)xb, 1, nb, topk, dim / 8, cur_distances,
-                                  cur_labels, id_selector);
-                    break;
-                }
-                default: {
-                    LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << cfg.metric_type.value();
-                    return Status::invalid_metric_type;
-                }
+
+                return Status::success;
+            }));
+        }
+
+        RETURN_IF_ERROR(WaitAllSuccess(futs));
+    } else if (IsMetricType(metric_str, metric::MHJACCARD)) {
+        auto labels = ids;
+        auto distances = dis;
+        size_t mh_vec_size_in_bytes = dim / 8;
+        size_t mh_vec_element_size_in_bytes = cfg.mh_element_bit_width.value() / 8;
+        size_t mh_vec_dim = mh_vec_size_in_bytes / mh_vec_element_size_in_bytes;
+        size_t mh_lsh_band = cfg.mh_lsh_band.value();
+        auto [b, r] = minhash::OptimizeMinHashLSHParams(mh_vec_dim, mh_lsh_band);
+        mh_lsh_band = b;
+        size_t mh_lsh_r = r;
+        LOG_KNOWHERE_DEBUG_ << "Search with minhash vector with band_num, band_size = [" << mh_lsh_band << " "
+                            << mh_lsh_r << "]" << std::endl;
+        bool mh_search_with_jaccard = cfg.mh_search_with_jaccard.value();
+        auto mh_valid_stat = minhash::MinhashConfigCheck(dim, datatype_v<DataType>,
+                                                         PARAM_TYPE::SEARCH | PARAM_TYPE::TRAIN, &cfg, &bitset);
+        if (mh_valid_stat != Status::success) {
+            return mh_valid_stat;
+        }
+        auto search_status = minhash::MinHashVecSearch((const char*)xq, (const char*)xb, mh_vec_size_in_bytes,
+                                                       mh_vec_element_size_in_bytes, mh_lsh_band, mh_lsh_r, nq, nb,
+                                                       topk, mh_search_with_jaccard, bitset, distances, labels);
+        if (search_status != Status::success) {
+            return search_status;
+        }
+        if (xb_id_offset != 0) {
+            for (auto i = 0; i < nq * topk; i++) {
+                labels[i] = labels[i] == -1 ? -1 : labels[i] + xb_id_offset;
             }
-            return Status::success;
-        }));
+        }
+    } else {
+        auto result = Str2FaissMetricType(cfg.metric_type.value());
+        if (result.error() != Status::success) {
+            return result.error();
+        }
+        faiss::MetricType faiss_metric_type = result.value();
+        bool is_cosine = IsMetricType(metric_str, metric::COSINE);
+
+        auto labels = ids;
+        auto distances = dis;
+
+        std::unique_ptr<float[]> norms = is_cosine ? GetVecNorms<DataType>(base_dataset) : nullptr;
+        auto pool = ThreadPool::GetGlobalSearchThreadPool();
+        std::vector<folly::Future<Status>> futs;
+        futs.reserve(nq);
+        for (int i = 0; i < nq; ++i) {
+            futs.emplace_back(pool->push([&, index = i] {
+                ThreadPool::ScopedSearchOmpSetter setter(1);
+                auto cur_labels = labels + topk * index;
+                auto cur_distances = distances + topk * index;
+
+                BitsetViewIDSelector bw_idselector(bitset);
+                faiss::IDSelector* id_selector = (bitset.empty()) ? nullptr : &bw_idselector;
+                switch (faiss_metric_type) {
+                    case faiss::METRIC_L2: {
+                        [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
+                        if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
+                            faiss::knn_L2sqr(cur_query, (const float*)xb, dim, 1, nb, topk, cur_distances, cur_labels,
+                                             nullptr, id_selector);
+                        } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
+                            faiss::knn_L2sqr_typed(cur_query, (const DataType*)xb, dim, 1, nb, topk, cur_distances,
+                                                   cur_labels, nullptr, id_selector);
+                        } else {
+                            LOG_KNOWHERE_ERROR_ << "Metric L2 not supported for current vector type";
+                            return Status::faiss_inner_error;
+                        }
+                        break;
+                    }
+                    case faiss::METRIC_INNER_PRODUCT: {
+                        [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
+                        if (is_cosine) {
+                            if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
+                                auto copied_query = CopyAndNormalizeVecs(cur_query, 1, dim);
+                                faiss::knn_cosine(copied_query.get(), (const float*)xb, norms.get(), dim, 1, nb, topk,
+                                                  cur_distances, cur_labels, id_selector);
+                            } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
+                                // normalize query vector may cause precision loss, so div query norms in apply
+                                // function
+                                faiss::knn_cosine_typed(cur_query, (const DataType*)xb, norms.get(), dim, 1, nb, topk,
+                                                        cur_distances, cur_labels, id_selector);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric COSINE not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
+                        } else {
+                            if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
+                                faiss::knn_inner_product(cur_query, (const float*)xb, dim, 1, nb, topk, cur_distances,
+                                                         cur_labels, id_selector);
+                            } else if constexpr (KnowhereLowPrecisionTypeCheck<DataType>::value) {
+                                faiss::knn_inner_product_typed(cur_query, (const DataType*)xb, dim, 1, nb, topk,
+                                                               cur_distances, cur_labels, id_selector);
+                            } else {
+                                LOG_KNOWHERE_ERROR_ << "Metric IP not supported for current vector type";
+                                return Status::faiss_inner_error;
+                            }
+                        }
+                        break;
+                    }
+                    case faiss::METRIC_Jaccard: {
+                        auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
+                        faiss::float_maxheap_array_t res = {size_t(1), size_t(topk), cur_labels, cur_distances};
+                        binary_knn_hc(faiss::METRIC_Jaccard, &res, cur_query, (const uint8_t*)xb, nb, dim / 8,
+                                      id_selector);
+                        break;
+                    }
+                    case faiss::METRIC_Hamming: {
+                        auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
+                        std::vector<int32_t> int_distances(topk);
+                        faiss::int_maxheap_array_t res = {size_t(1), size_t(topk), cur_labels, int_distances.data()};
+                        binary_knn_hc(faiss::METRIC_Hamming, &res, (const uint8_t*)cur_query, (const uint8_t*)xb, nb,
+                                      dim / 8, id_selector);
+                        for (int i = 0; i < topk; ++i) {
+                            cur_distances[i] = int_distances[i];
+                        }
+                        break;
+                    }
+                    case faiss::METRIC_Substructure:
+                    case faiss::METRIC_Superstructure: {
+                        // only matched ids will be chosen, not to use heap
+                        auto cur_query = (const uint8_t*)xq + (dim / 8) * index;
+                        binary_knn_mc(faiss_metric_type, cur_query, (const uint8_t*)xb, 1, nb, topk, dim / 8,
+                                      cur_distances, cur_labels, id_selector);
+                        break;
+                    }
+                    default: {
+                        LOG_KNOWHERE_ERROR_ << "Invalid metric type: " << cfg.metric_type.value();
+                        return Status::invalid_metric_type;
+                    }
+                }
+                return Status::success;
+            }));
+        }
+        RETURN_IF_ERROR(WaitAllSuccess(futs));
+
+        if (xb_id_offset != 0) {
+            for (auto i = 0; i < nq * topk; i++) {
+                labels[i] = labels[i] == -1 ? -1 : labels[i] + xb_id_offset;
+            }
+        }
     }
-    RETURN_IF_ERROR(WaitAllSuccess(futs));
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
     // LCOV_EXCL_START
@@ -405,11 +502,6 @@ BruteForce::SearchWithBuf(const DataSetPtr base_dataset, const DataSetPtr query_
     }
     // LCOV_EXCL_STOP
 #endif
-    if (xb_id_offset != 0) {
-        for (auto i = 0; i < nq * topk; i++) {
-            labels[i] = labels[i] == -1 ? -1 : labels[i] + xb_id_offset;
-        }
-    }
 
     return Status::success;
 }
@@ -419,13 +511,14 @@ BruteForce::SearchWithBuf(const DataSetPtr base_dataset, const DataSetPtr query_
 template <typename DataType>
 expected<DataSetPtr>
 BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_dataset, const Json& config,
-                        const BitsetView& bitset) {
+                        const BitsetView& bitset_, milvus::OpContext* op_context) {
     DataSetPtr query(query_dataset);
     auto xb = base_dataset->GetTensor();
     auto nb = base_dataset->GetRows();
     auto dim = base_dataset->GetDim();
     auto xb_id_offset = base_dataset->GetTensorBeginId();
-
+    BitsetView bitset = bitset_;
+    bitset.set_id_offset(xb_id_offset);
     auto xq = query_dataset->GetTensor();
     auto nq = query_dataset->GetRows();
 
@@ -478,11 +571,17 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
 
     bool is_cosine = IsMetricType(metric_str, metric::COSINE);
 
+    const bool the_larger_the_closer = IsMetricType(metric_str, metric::IP) ||
+                                       IsMetricType(metric_str, metric::COSINE) ||
+                                       IsMetricType(metric_str, metric::BM25);
     auto radius = cfg.radius.value();
-    bool is_ip = false;
     float range_filter = cfg.range_filter.value();
 
     auto pool = ThreadPool::GetGlobalSearchThreadPool();
+    // some check for minhash metric
+    if (metric_str == metric::MHJACCARD) {
+        return expected<DataSetPtr>::Err(Status::not_implemented, "minhash not support range search.");
+    }
 
     std::vector<std::vector<int64_t>> result_id_array(nq);
     std::vector<std::vector<float>> result_dist_array(nq);
@@ -495,7 +594,10 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
             if constexpr (std::is_same_v<DataType, knowhere::sparse::SparseRow<float>>) {
                 auto cur_query = (const sparse::SparseRow<float>*)xq + index;
                 auto xb_sparse = (const sparse::SparseRow<float>*)xb;
+                std::set<std::pair<float, int64_t>, std::greater<>> result;
                 for (int j = 0; j < nb; ++j) {
+                    auto xid = xb_id_offset + j;
+                    // bitset has already set the id_offset, so we need to use j instead of xid
                     if (!bitset.empty() && bitset.test(j)) {
                         continue;
                     }
@@ -508,9 +610,14 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
                     }
                     auto dist = cur_query->dot(xb_sparse[j], sparse_computer, row_sum);
                     if (dist > radius && dist <= range_filter) {
-                        result_id_array[index].push_back(j);
-                        result_dist_array[index].push_back(dist);
+                        result.insert({dist, xid});
                     }
+                }
+                result_id_array[index].reserve(result.size());
+                result_dist_array[index].reserve(result.size());
+                for (auto& [dist, id] : result) {
+                    result_id_array[index].push_back(id);
+                    result_dist_array[index].push_back(dist);
                 }
                 return Status::success;
             } else {
@@ -518,7 +625,7 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
                 ThreadPool::ScopedSearchOmpSetter setter(1);
                 faiss::RangeSearchResult res(1);
 
-                BitsetViewIDSelector bw_idselector(bitset, xb_id_offset);
+                BitsetViewIDSelector bw_idselector(bitset);
                 faiss::IDSelector* id_selector = (bitset.empty()) ? nullptr : &bw_idselector;
                 switch (faiss_metric_type) {
                     case faiss::METRIC_L2: {
@@ -537,7 +644,6 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
                     }
                     case faiss::METRIC_INNER_PRODUCT: {
                         [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * index;
-                        is_ip = true;
                         if (is_cosine) {
                             if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
                                 auto copied_query = CopyAndNormalizeVecs(cur_query, 1, dim);
@@ -592,7 +698,8 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
                     result_id_array[index][j] = res.labels[j] + xb_id_offset;
                 }
                 if (cfg.range_filter.value() != defaultRangeFilter) {
-                    FilterRangeSearchResultForOneNq(result_dist_array[index], result_id_array[index], is_ip, radius,
+                    FilterRangeSearchResultForOneNq(result_dist_array[index], result_id_array[index],
+                                                    faiss_metric_type == faiss::METRIC_INNER_PRODUCT, radius,
                                                     range_filter);
                 }
                 return Status::success;
@@ -605,7 +712,7 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
     }
 
     auto range_search_result =
-        GetRangeSearchResult(result_dist_array, result_id_array, is_ip || is_bm25, nq, radius, range_filter);
+        GetRangeSearchResult(result_dist_array, result_id_array, the_larger_the_closer, nq, radius, range_filter);
     auto res = GenResultDataSet(nq, std::move(range_search_result));
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
@@ -621,7 +728,8 @@ BruteForce::RangeSearch(const DataSetPtr base_dataset, const DataSetPtr query_da
 
 Status
 BruteForce::SearchSparseWithBuf(const DataSetPtr base_dataset, const DataSetPtr query_dataset, sparse::label_t* labels,
-                                float* distances, const Json& config, const BitsetView& bitset) {
+                                float* distances, const Json& config, const BitsetView& bitset,
+                                milvus::OpContext* op_context) {
     auto base = static_cast<const sparse::SparseRow<float>*>(base_dataset->GetTensor());
     auto rows = base_dataset->GetRows();
     auto xb_id_offset = base_dataset->GetTensorBeginId();
@@ -722,7 +830,7 @@ BruteForce::SearchSparseWithBuf(const DataSetPtr base_dataset, const DataSetPtr 
 
 expected<DataSetPtr>
 BruteForce::SearchSparse(const DataSetPtr base_dataset, const DataSetPtr query_dataset, const Json& config,
-                         const BitsetView& bitset) {
+                         const BitsetView& bitset, milvus::OpContext* op_context) {
     auto nq = query_dataset->GetRows();
     BruteForceConfig cfg;
     std::string msg;
@@ -735,14 +843,14 @@ BruteForce::SearchSparse(const DataSetPtr base_dataset, const DataSetPtr query_d
     auto labels = std::make_unique<sparse::label_t[]>(nq * topk);
     auto distances = std::make_unique<float[]>(nq * topk);
 
-    SearchSparseWithBuf(base_dataset, query_dataset, labels.get(), distances.get(), config, bitset);
+    SearchSparseWithBuf(base_dataset, query_dataset, labels.get(), distances.get(), config, bitset, op_context);
     return GenResultDataSet(nq, topk, std::move(labels), std::move(distances));
 }
 
 template <typename DataType>
 expected<std::vector<IndexNode::IteratorPtr>>
 BruteForce::AnnIterator(const DataSetPtr base_dataset, const DataSetPtr query_dataset, const Json& config,
-                        const BitsetView& bitset, bool use_knowhere_search_pool) {
+                        const BitsetView& bitset_, bool use_knowhere_search_pool, milvus::OpContext* op_context) {
     auto nb = base_dataset->GetRows();
     auto dim = base_dataset->GetDim();
     auto nq = query_dataset->GetRows();
@@ -756,6 +864,12 @@ BruteForce::AnnIterator(const DataSetPtr base_dataset, const DataSetPtr query_da
     auto result = Str2FaissMetricType(metric_str);
     if (result.error() != Status::success) {
         return expected<std::vector<IndexNode::IteratorPtr>>::Err(result.error(), result.what());
+    }
+
+    // some check for minhash metric
+    if (metric_str == metric::MHJACCARD) {
+        return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::not_implemented,
+                                                                  "minhash does not support iterator.");
     }
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
@@ -787,12 +901,18 @@ BruteForce::AnnIterator(const DataSetPtr base_dataset, const DataSetPtr query_da
                 auto xb = base_dataset->GetTensor();
                 auto xq = query_dataset->GetTensor();
                 auto xb_id_offset = base_dataset->GetTensorBeginId();
-                BitsetViewIDSelector bw_idselector(bitset, xb_id_offset);
+                BitsetView bitset = bitset_;
+                bitset.set_id_offset(xb_id_offset);
+                BitsetViewIDSelector bw_idselector(bitset);
                 [[maybe_unused]] faiss::IDSelector* id_selector = (bitset.empty()) ? nullptr : &bw_idselector;
                 auto max_dis =
                     larger_is_closer ? std::numeric_limits<float>::lowest() : std::numeric_limits<float>::max();
                 std::vector<DistId> distances_ids(nb, {-1, max_dis});
-                [[maybe_unused]] auto cur_query = (const DataType*)xq + dim * i;
+                auto code_size = dim;
+                if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+                    code_size = (dim + 7) / 8;
+                }
+                [[maybe_unused]] auto cur_query = (const DataType*)xq + code_size * i;
                 switch (faiss_metric_type) {
                     case faiss::METRIC_L2: {
                         if constexpr (std::is_same_v<DataType, knowhere::fp32>) {
@@ -838,6 +958,36 @@ BruteForce::AnnIterator(const DataSetPtr base_dataset, const DataSetPtr query_da
                         }
                         break;
                     }
+                    case faiss::METRIC_Hamming: {
+                        if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+                            std::vector<float> distances(nb, max_dis);
+                            faiss::all_hamming_distances(cur_query, (const DataType*)xb, code_size, 1, nb,
+                                                         distances.data(), id_selector);
+                            for (int j = 0; j < nb; ++j) {
+                                distances_ids[j] = {j, distances[j]};
+                            }
+                        } else {
+                            std::string err_msg = "Metric HAMMING not supported for current vector type";
+                            LOG_KNOWHERE_ERROR_ << err_msg;
+                            KNOWHERE_THROW_MSG(err_msg);
+                        }
+                        break;
+                    }
+                    case faiss::METRIC_Jaccard: {
+                        if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+                            std::vector<float> distances(nb, max_dis);
+                            faiss::all_jaccard_distances(cur_query, (const DataType*)xb, code_size, 1, nb,
+                                                         distances.data(), id_selector);
+                            for (int j = 0; j < nb; ++j) {
+                                distances_ids[j] = {j, distances[j]};
+                            }
+                        } else {
+                            std::string err_msg = "Metric JACCARD not supported for current vector type";
+                            LOG_KNOWHERE_ERROR_ << err_msg;
+                            KNOWHERE_THROW_MSG(err_msg);
+                        }
+                        break;
+                    }
                     default: {
                         std::string err_msg = "Invalid metric type: " + cfg.metric_type.value();
                         LOG_KNOWHERE_ERROR_ << err_msg;
@@ -872,7 +1022,8 @@ template <>
 expected<std::vector<IndexNode::IteratorPtr>>
 BruteForce::AnnIterator<knowhere::sparse::SparseRow<float>>(const DataSetPtr base_dataset,
                                                             const DataSetPtr query_dataset, const Json& config,
-                                                            const BitsetView& bitset, bool use_knowhere_search_pool) {
+                                                            const BitsetView& bitset, bool use_knowhere_search_pool,
+                                                            milvus::OpContext* op_context) {
     auto rows = base_dataset->GetRows();
     auto xb_id_offset = base_dataset->GetTensorBeginId();
     auto nq = query_dataset->GetRows();
@@ -965,90 +1116,106 @@ BruteForce::AnnIterator<knowhere::sparse::SparseRow<float>>(const DataSetPtr bas
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::Search<knowhere::fp32>(const knowhere::DataSetPtr base_dataset,
                                              const knowhere::DataSetPtr query_dataset, const knowhere::Json& config,
-                                             const knowhere::BitsetView& bitset);
+                                             const knowhere::BitsetView& bitset, milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::Search<knowhere::fp16>(const knowhere::DataSetPtr base_dataset,
                                              const knowhere::DataSetPtr query_dataset, const knowhere::Json& config,
-                                             const knowhere::BitsetView& bitset);
+                                             const knowhere::BitsetView& bitset, milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::Search<knowhere::bf16>(const knowhere::DataSetPtr base_dataset,
                                              const knowhere::DataSetPtr query_dataset, const knowhere::Json& config,
-                                             const knowhere::BitsetView& bitset);
+                                             const knowhere::BitsetView& bitset, milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::Search<knowhere::int8>(const knowhere::DataSetPtr base_dataset,
                                              const knowhere::DataSetPtr query_dataset, const knowhere::Json& config,
-                                             const knowhere::BitsetView& bitset);
+                                             const knowhere::BitsetView& bitset, milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::Search<knowhere::bin1>(const knowhere::DataSetPtr base_dataset,
                                              const knowhere::DataSetPtr query_dataset, const knowhere::Json& config,
-                                             const knowhere::BitsetView& bitset);
+                                             const knowhere::BitsetView& bitset, milvus::OpContext* op_context);
 
 template knowhere::Status
 knowhere::BruteForce::SearchWithBuf<knowhere::fp32>(const knowhere::DataSetPtr base_dataset,
                                                     const knowhere::DataSetPtr query_dataset, int64_t* ids, float* dis,
-                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                    milvus::OpContext* op_context);
 template knowhere::Status
 knowhere::BruteForce::SearchWithBuf<knowhere::fp16>(const knowhere::DataSetPtr base_dataset,
                                                     const knowhere::DataSetPtr query_dataset, int64_t* ids, float* dis,
-                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                    milvus::OpContext* op_context);
 template knowhere::Status
 knowhere::BruteForce::SearchWithBuf<knowhere::bf16>(const knowhere::DataSetPtr base_dataset,
                                                     const knowhere::DataSetPtr query_dataset, int64_t* ids, float* dis,
-                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                    milvus::OpContext* op_context);
 template knowhere::Status
 knowhere::BruteForce::SearchWithBuf<knowhere::int8>(const knowhere::DataSetPtr base_dataset,
                                                     const knowhere::DataSetPtr query_dataset, int64_t* ids, float* dis,
-                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                    milvus::OpContext* op_context);
 template knowhere::Status
 knowhere::BruteForce::SearchWithBuf<knowhere::bin1>(const knowhere::DataSetPtr base_dataset,
                                                     const knowhere::DataSetPtr query_dataset, int64_t* ids, float* dis,
-                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                    const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                    milvus::OpContext* op_context);
 
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::RangeSearch<knowhere::fp32>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
-                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                  milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::RangeSearch<knowhere::fp16>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
-                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                  milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::RangeSearch<knowhere::bf16>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
-                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                  milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::RangeSearch<knowhere::int8>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
-                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                  milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::RangeSearch<knowhere::bin1>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
-                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset);
+                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                  milvus::OpContext* op_context);
 template knowhere::expected<knowhere::DataSetPtr>
 knowhere::BruteForce::RangeSearch<knowhere::sparse::SparseRow<float>>(const knowhere::DataSetPtr base_dataset,
                                                                       const knowhere::DataSetPtr query_dataset,
                                                                       const knowhere::Json& config,
-                                                                      const knowhere::BitsetView& bitset);
+                                                                      const knowhere::BitsetView& bitset,
+                                                                      milvus::OpContext* op_context);
 
 template knowhere::expected<std::vector<knowhere::IndexNode::IteratorPtr>>
 knowhere::BruteForce::AnnIterator<knowhere::fp32>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
                                                   const knowhere::Json& config, const knowhere::BitsetView& bitset,
-                                                  bool use_knowhere_search_pool = true);
+                                                  bool use_knowhere_search_pool, milvus::OpContext* op_context);
 template knowhere::expected<std::vector<knowhere::IndexNode::IteratorPtr>>
 knowhere::BruteForce::AnnIterator<knowhere::fp16>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
                                                   const knowhere::Json& config, const knowhere::BitsetView& bitset,
-                                                  bool use_knowhere_search_pool = true);
+                                                  bool use_knowhere_search_pool, milvus::OpContext* op_context);
 template knowhere::expected<std::vector<knowhere::IndexNode::IteratorPtr>>
 knowhere::BruteForce::AnnIterator<knowhere::bf16>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
                                                   const knowhere::Json& config, const knowhere::BitsetView& bitset,
-                                                  bool use_knowhere_search_pool = true);
+                                                  bool use_knowhere_search_pool, milvus::OpContext* op_context);
 template knowhere::expected<std::vector<knowhere::IndexNode::IteratorPtr>>
 knowhere::BruteForce::AnnIterator<knowhere::int8>(const knowhere::DataSetPtr base_dataset,
                                                   const knowhere::DataSetPtr query_dataset,
                                                   const knowhere::Json& config, const knowhere::BitsetView& bitset,
-                                                  bool use_knowhere_search_pool = true);
+                                                  bool use_knowhere_search_pool, milvus::OpContext* op_context);
+template knowhere::expected<std::vector<knowhere::IndexNode::IteratorPtr>>
+knowhere::BruteForce::AnnIterator<knowhere::bin1>(const knowhere::DataSetPtr base_dataset,
+                                                  const knowhere::DataSetPtr query_dataset,
+                                                  const knowhere::Json& config, const knowhere::BitsetView& bitset,
+                                                  bool use_knowhere_search_pool, milvus::OpContext* op_context);
 
 }  // namespace knowhere

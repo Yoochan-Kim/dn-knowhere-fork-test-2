@@ -151,10 +151,9 @@ struct IDSelectorHelper {
 struct BitsetViewSelectorHelper {
     // todo aguzhva: use avx gather instruction
     const knowhere::BitsetView bitset;
-    const size_t id_offset = 0;
 
     inline bool is_member(const size_t idx) const {
-        return !bitset.test(idx + id_offset);
+        return !bitset.test(idx);
     }
 };
 
@@ -254,9 +253,8 @@ void exhaustive_inner_product_seq(
     if (const auto* bitsetview_sel = dynamic_cast<const knowhere::BitsetViewIDSelector*>(res.sel)) {
         // A specialized case for Knowhere
         auto bitset = bitsetview_sel->bitset_view;
-        auto id_offset = bitsetview_sel->id_offset;
         if (!bitset.empty()) {
-            BitsetViewSelectorHelper bitset_helper{bitset, id_offset};
+            BitsetViewSelectorHelper bitset_helper{bitset};
             exhaustive_inner_product_seq_impl<BlockResultHandler, BitsetViewSelectorHelper>(
                 x, y, d, nx, ny, res, bitset_helper);
             return;
@@ -368,9 +366,8 @@ void exhaustive_L2sqr_seq(
     if (const auto* bitsetview_sel = dynamic_cast<const knowhere::BitsetViewIDSelector*>(res.sel)) {
         // A specialized case for Knowhere
         auto bitset = bitsetview_sel->bitset_view;
-        auto id_offset = bitsetview_sel->id_offset;
         if (!bitset.empty()) {
-            BitsetViewSelectorHelper bitset_helper{bitset, id_offset};
+            BitsetViewSelectorHelper bitset_helper{bitset};
             exhaustive_L2sqr_seq_impl<BlockResultHandler, BitsetViewSelectorHelper>(
                 x, y, d, nx, ny, res, bitset_helper);
             return;
@@ -494,9 +491,8 @@ void exhaustive_cosine_seq(
     if (const auto* bitsetview_sel = dynamic_cast<const knowhere::BitsetViewIDSelector*>(res.sel)) {
         // A specialized case for Knowhere
         auto bitset = bitsetview_sel->bitset_view;
-        auto id_offset = bitsetview_sel->id_offset;
         if (!bitset.empty()) {
-            BitsetViewSelectorHelper bitset_helper{bitset, id_offset};
+            BitsetViewSelectorHelper bitset_helper{bitset};
             exhaustive_cosine_seq_impl<BlockResultHandler, BitsetViewSelectorHelper>(
                 x, y, y_norms, d, nx, ny, res, bitset_helper);
             return;
@@ -967,6 +963,36 @@ void all_inner_product(
     }
 }
 
+// computes and stores all IP distances into output (only distances).
+// Output should be preallocated of size nx * ny, each element should be
+// initialized to lowest distance.
+void all_inner_product_distances(
+    const float* x,
+    const float* y,
+    size_t d,
+    size_t nx,
+    size_t ny,
+    float* output,
+    const IDSelector* sel) {
+if (sel == nullptr) {
+    CollectAllDistancesHandler<CMax<float, int64_t>, false> res(
+            nx, ny, output);
+    if (nx < distance_compute_blas_threshold) {
+        exhaustive_inner_product_seq(x, y, d, nx, ny, res);
+    } else {
+        exhaustive_inner_product_blas(x, y, d, nx, ny, res);
+    }
+} else {
+    CollectAllDistancesHandler<CMax<float, int64_t>, true> res(
+            nx, ny, output, sel);
+    if (nx < distance_compute_blas_threshold) {
+        exhaustive_inner_product_seq(x, y, d, nx, ny, res);
+    } else {
+        exhaustive_inner_product_blas(x, y, d, nx, ny, res);
+    }
+}
+}
+
 void exhaustive_L2sqr_nearest_imp(
         const float* __restrict x,
         const float* __restrict y,
@@ -1033,7 +1059,7 @@ void knn_L2sqr(
         exhaustive_L2sqr_nearest_imp(x, y, d, nx, ny, vals, ids);
         return;
     }
-    // // todo aguzhva: this is disabled for knowhere, because it requires 
+    // // todo aguzhva: this is disabled for knowhere, because it requires
     // //   some dynamic kernel dispatching.
     // if (k == 1) {
     //     Top1BlockResultHandler<CMax<float, int64_t>> res(nx, vals, ids);
@@ -1099,6 +1125,32 @@ void all_L2sqr(
         }
     } else {
         CollectAllResultHandler<CMax<float, int64_t>, true> res(nx, ny, output, sel);
+        if (nx < distance_compute_blas_threshold) {
+            exhaustive_L2sqr_seq(x, y, d, nx, ny, res);
+        } else {
+            exhaustive_L2sqr_blas(x, y, d, nx, ny, res, y_norms);
+        }
+    }
+}
+
+void all_L2sqr_distances(
+        const float* x,
+        const float* y,
+        size_t d,
+        size_t nx,
+        size_t ny,
+        float* output,
+        const float* y_norms,
+        const IDSelector* sel) {
+    if (sel == nullptr) {
+        CollectAllDistancesHandler<CMax<float, int64_t>, false> res(nx, ny, output);
+        if (nx < distance_compute_blas_threshold) {
+            exhaustive_L2sqr_seq(x, y, d, nx, ny, res);
+        } else {
+            exhaustive_L2sqr_blas(x, y, d, nx, ny, res, y_norms);
+        }
+    } else {
+        CollectAllDistancesHandler<CMax<float, int64_t>, true> res(nx, ny, output, sel);
         if (nx < distance_compute_blas_threshold) {
             exhaustive_L2sqr_seq(x, y, d, nx, ny, res);
         } else {
@@ -1199,6 +1251,35 @@ void all_cosine(
         }
     } else {
         CollectAllResultHandler<CMax<float, int64_t>, true> res(nx, ny, output, sel);
+        if (nx < distance_compute_blas_threshold) {
+            exhaustive_cosine_seq(x, y, y_norms, d, nx, ny, res);
+        } else {
+            exhaustive_cosine_blas(x, y, y_norms, d, nx, ny, res);
+        }
+    }
+}
+
+// compute and store all cosine distances into output. (only distances, no ids)
+// Output should be preallocated of size nx * ny, each element should be initialized to
+// lowest distance.
+void all_cosine_distances(
+        const float* x,
+        const float* y,
+        const float* y_norms,
+        size_t d,
+        size_t nx,
+        size_t ny,
+        float* output,
+        const IDSelector* sel) {
+    if (sel == nullptr) {
+        CollectAllDistancesHandler<CMax<float, int64_t>, false> res(nx, ny, output);
+        if (nx < distance_compute_blas_threshold) {
+            exhaustive_cosine_seq(x, y, y_norms, d, nx, ny, res);
+        } else {
+            exhaustive_cosine_blas(x, y, y_norms, d, nx, ny, res);
+        }
+    } else {
+        CollectAllDistancesHandler<CMax<float, int64_t>, true> res(nx, ny, output, sel);
         if (nx < distance_compute_blas_threshold) {
             exhaustive_cosine_seq(x, y, y_norms, d, nx, ny, res);
         } else {

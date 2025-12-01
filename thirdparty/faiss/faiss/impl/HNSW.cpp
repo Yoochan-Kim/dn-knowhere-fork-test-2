@@ -108,8 +108,8 @@ void HNSW::reset() {
 void HNSW::print_neighbor_stats(int level) const {
     FAISS_THROW_IF_NOT(level < cum_nneighbor_per_level.size());
     printf("stats on level %d, max %d neighbors per vertex:\n",
-        level,
-        nb_neighbors(level));
+           level,
+           nb_neighbors(level));
     size_t tot_neigh = 0, tot_common = 0, tot_reciprocal = 0, n_node = 0;
 #pragma omp parallel for reduction(+ : tot_neigh) reduction(+ : tot_common) \
         reduction(+ : tot_reciprocal) reduction(+ : n_node)
@@ -156,13 +156,13 @@ void HNSW::print_neighbor_stats(int level) const {
     float normalizer = n_node;
     printf("   nb of nodes at that level %zd\n", n_node);
     printf("   neighbors per node: %.2f (%zd)\n",
-        tot_neigh / normalizer,
-        tot_neigh);
+           tot_neigh / normalizer,
+           tot_neigh);
     printf("   nb of reciprocal neighbors: %.2f\n",
-        tot_reciprocal / normalizer);
+           tot_reciprocal / normalizer);
     printf("   nb of neighbors that are also neighbor-of-neighbors: %.2f (%zd)\n",
-        tot_common / normalizer,
-        tot_common);
+           tot_common / normalizer,
+           tot_common);
 }
 
 void HNSW::fill_with_random_links(size_t n) {
@@ -264,7 +264,7 @@ void HNSW::shrink_neighbor_list(
     }
     size_t idx = 0;
     while (keep_max_size_level0 && (output.size() < max_size) &&
-        (idx < outsiders.size())) {
+           (idx < outsiders.size())) {
         output.push_back(outsiders[idx++]);
     }
 }
@@ -673,7 +673,7 @@ int search_from_candidates(
 
     // can be overridden by search params
     bool do_dis_check = params ? params->check_relative_distance
-                            : hnsw.check_relative_distance;
+                               : hnsw.check_relative_distance;
     int efSearch = params ? params->efSearch : hnsw.efSearch;
     const IDSelector* sel = params ? params->sel : nullptr;
 

@@ -1,5 +1,7 @@
 include(CheckCXXCompilerFlag)
 
+include_directories(thirdparty/faiss)
+
 knowhere_file_glob(
   GLOB FAISS_SRCS thirdparty/faiss/faiss/*.cpp
   thirdparty/faiss/faiss/impl/*.cpp thirdparty/faiss/faiss/invlists/*.cpp
@@ -50,6 +52,7 @@ if(__X86_64)
     ${UTILS_SRC} $<TARGET_OBJECTS:utils_sse> $<TARGET_OBJECTS:utils_avx>
     $<TARGET_OBJECTS:utils_avx512> $<TARGET_OBJECTS:utils_avx512icx>)
   target_link_libraries(knowhere_utils PUBLIC glog::glog)
+  target_link_libraries(knowhere_utils PUBLIC xxHash::xxhash)
 endif()
 
 if(__AARCH64)
@@ -63,11 +66,26 @@ if(__AARCH64)
     ${ALL_UTILS_SRC}
   )
 
+  # Check for different ARM architecture and extension support
+  check_cxx_compiler_flag("-march=armv9-a+sve+bf16" HAS_ARMV9_SVE_BF16)
+  if (HAS_ARMV9_SVE_BF16)
+    message(STATUS "SVE with BF16 for ARMv9: Found")
+  else()
+    message(STATUS "SVE with BF16 for ARMv9: Not Found")
+  endif()
+
   check_cxx_compiler_flag("-march=armv9-a+sve" HAS_ARMV9_SVE)
   if (HAS_ARMV9_SVE)
     message(STATUS "SVE for ARMv9: Found")
   else()
     message(STATUS "SVE for ARMv9: Not Found")
+  endif()
+
+  check_cxx_compiler_flag("-march=armv8-a+sve+bf16" HAS_ARMV8_SVE_BF16)
+  if (HAS_ARMV8_SVE_BF16)
+    message(STATUS "SVE with BF16 for ARMv8: Found")
+  else()
+    message(STATUS "SVE with BF16 for ARMv8: Not Found")
   endif()
 
   check_cxx_compiler_flag("-march=armv8-a+sve" HAS_ARMV8_SVE)
@@ -78,12 +96,24 @@ if(__AARCH64)
   endif()
 
   if (APPLE)
+    set(HAS_ARMV9_SVE_BF16 FALSE)
     set(HAS_ARMV9_SVE FALSE)
+    set(HAS_ARMV8_SVE_BF16 FALSE)
     set(HAS_ARMV8_SVE FALSE)
     message(STATUS "Disable SVE for Apple")
   endif()
 
-  if (HAS_ARMV9_SVE)
+  if (HAS_ARMV9_SVE_BF16)
+    foreach(SVE_FILE ${UTILS_SVE_SRC})
+      set_source_files_properties(${SVE_FILE} PROPERTIES COMPILE_OPTIONS "-march=armv9-a+sve+bf16")
+      target_compile_options(knowhere_utils PRIVATE -march=armv8-a)
+    endforeach()
+  elseif (HAS_ARMV8_SVE_BF16)
+    foreach(SVE_FILE ${UTILS_SVE_SRC})
+      set_source_files_properties(${SVE_FILE} PROPERTIES COMPILE_OPTIONS "-march=armv8-a+sve+bf16")
+      target_compile_options(knowhere_utils PRIVATE -march=armv8-a)
+    endforeach()
+  elseif (HAS_ARMV9_SVE)
     foreach(SVE_FILE ${UTILS_SVE_SRC})
       set_source_files_properties(${SVE_FILE} PROPERTIES COMPILE_OPTIONS "-march=armv9-a+sve")
       target_compile_options(knowhere_utils PRIVATE -march=armv8-a)
@@ -99,12 +129,18 @@ if(__AARCH64)
   endif()
 
   target_link_libraries(knowhere_utils PUBLIC glog::glog)
+  target_link_libraries(knowhere_utils PUBLIC xxHash::xxhash)
 endif()
 
 if(__RISCV64)
-  set(UTILS_SRC src/simd/hook.cc src/simd/distances_ref.cc)
+  set(UTILS_SRC src/simd/hook.cc src/simd/distances_ref.cc src/simd/distances_rvv.cc)
   add_library(knowhere_utils STATIC ${UTILS_SRC})
   target_link_libraries(knowhere_utils PUBLIC glog::glog)
+  target_link_libraries(knowhere_utils PUBLIC xxHash::xxhash)
+  target_compile_options(knowhere_utils PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:-march=rv64gcv_zvfhmin -mabi=lp64d>
+    $<$<COMPILE_LANGUAGE:C>:-march=rv64gcv_zvfhmin -mabi=lp64d>
+  )
 endif()
 
 # ToDo: Add distances_vsx.cc for powerpc64 SIMD acceleration
@@ -112,6 +148,7 @@ if(__PPC64)
   set(UTILS_SRC src/simd/hook.cc src/simd/distances_ref.cc src/simd/distances_powerpc.cc)
   add_library(knowhere_utils STATIC ${UTILS_SRC})
   target_link_libraries(knowhere_utils PUBLIC glog::glog)
+  target_link_libraries(knowhere_utils PUBLIC xxHash::xxhash)
 endif()
 
 
@@ -131,6 +168,9 @@ else()
   find_package(BLAS REQUIRED)
 endif()
 
+find_package(xxHash REQUIRED)
+include_directories(${xxHash_INCLUDE_DIRS})
+
 if(__X86_64)
   list(REMOVE_ITEM FAISS_SRCS ${FAISS_AVX2_SRCS})
 
@@ -140,6 +180,7 @@ if(__X86_64)
   add_library(faiss_avx2 OBJECT ${FAISS_AVX2_SRCS})
   target_compile_options(faiss_avx2 PRIVATE $<$<COMPILE_LANGUAGE:CXX>: -msse4.2
                                             -mavx2 -mfma -mf16c -mpopcnt>)
+  target_include_directories(faiss_avx2 PRIVATE ${Boost_INCLUDE_DIRS})
   add_library(faiss_avx512 OBJECT ${FAISS_AVX512_SRCS})
   target_compile_options(
     faiss_avx512
@@ -153,8 +194,10 @@ if(__X86_64)
             -mavx512bw
             -mavx512vl
             -mpopcnt>)
+  target_include_directories(faiss_avx512 PRIVATE ${Boost_INCLUDE_DIRS})
 
   add_library(faiss STATIC ${FAISS_SRCS})
+  target_include_directories(faiss PRIVATE ${Boost_INCLUDE_DIRS})
 
   add_dependencies(faiss faiss_avx2 faiss_avx512 knowhere_utils)
   target_compile_options(
@@ -179,6 +222,7 @@ if(__AARCH64)
   list(REMOVE_ITEM FAISS_SRCS ${FAISS_AVX_SRCS})
 
   add_library(faiss STATIC ${FAISS_SRCS})
+  target_include_directories(faiss PRIVATE ${Boost_INCLUDE_DIRS})
 
   target_compile_options(
     faiss
@@ -198,13 +242,19 @@ endif()
 
 if(__RISCV64)
   knowhere_file_glob(GLOB FAISS_AVX_SRCS thirdparty/faiss/faiss/impl/*avx.cpp)
-
   list(REMOVE_ITEM FAISS_SRCS ${FAISS_AVX_SRCS})
+
+  knowhere_file_glob(GLOB FAISS_NEON_SRCS thirdparty/faiss/faiss/impl/*neon.cpp)
+  list(REMOVE_ITEM FAISS_SRCS ${FAISS_NEON_SRCS})
+
   add_library(faiss STATIC ${FAISS_SRCS})
+  target_include_directories(faiss PRIVATE ${Boost_INCLUDE_DIRS})
 
   target_compile_options(
     faiss
     PRIVATE $<$<COMPILE_LANGUAGE:CXX>:
+            -march=rv64gcv
+            -mabi=lp64d
             -Wno-sign-compare
             -Wno-unused-variable
             -Wno-reorder
@@ -226,6 +276,7 @@ if(__PPC64)
   list(REMOVE_ITEM FAISS_SRCS ${FAISS_NEON_SRCS})
 
   add_library(faiss STATIC ${FAISS_SRCS})
+  target_include_directories(faiss PRIVATE ${Boost_INCLUDE_DIRS})
 
   target_compile_options(
     faiss

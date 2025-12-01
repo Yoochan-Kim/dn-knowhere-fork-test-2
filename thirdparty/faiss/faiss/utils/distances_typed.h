@@ -48,6 +48,16 @@ void all_inner_product_typed(
         const IDSelector* sel = nullptr);
 
 template <typename DataType>
+void all_inner_product_distances_typed(
+        const DataType* x,
+        const DataType* y,
+        size_t d,
+        size_t nx,
+        size_t ny,
+        float* distances,
+        const IDSelector* sel = nullptr);
+
+template <typename DataType>
 void knn_L2sqr_typed(
         const DataType* x,
         const DataType* y,
@@ -72,6 +82,18 @@ void all_L2sqr_typed(
         const IDSelector* sel = nullptr);
 
 template <typename DataType>
+void all_L2sqr_distances_typed(
+        const DataType* x,
+        const DataType* y,
+        size_t d,
+        size_t nx,
+        size_t ny,
+        float* output,
+        const float* y_norms = nullptr,
+        const IDSelector* sel = nullptr);
+
+
+template <typename DataType>
 void knn_cosine_typed(
         const DataType* x,
         const DataType* y,
@@ -93,6 +115,17 @@ void all_cosine_typed(
         size_t nx,
         size_t ny,
         std::vector<knowhere::DistId>& output,
+        const IDSelector* sel = nullptr);
+
+template <typename DataType>
+void all_cosine_distances_typed(
+        const DataType* x,
+        const DataType* y,
+        const float* y_norms,
+        size_t d,
+        size_t nx,
+        size_t ny,
+        float* distances,
         const IDSelector* sel = nullptr);
 
 /***************************************************************************

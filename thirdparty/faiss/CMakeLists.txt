@@ -45,7 +45,6 @@ project(faiss
   HOMEPAGE_URL "https://github.com/facebookresearch/faiss"
   LANGUAGES ${FAISS_LANGUAGES})
 include(GNUInstallDirs)
-include(CTest)
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -174,6 +173,7 @@ add_subdirectory(benchs)
 add_subdirectory(tutorial/cpp)
 
 # CTest must be included in the top level to enable `make test` target.
+include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 

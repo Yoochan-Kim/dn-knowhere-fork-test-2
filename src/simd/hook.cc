@@ -27,6 +27,10 @@
 #include "distances_neon.h"
 #endif
 
+#if defined(__riscv_vector)
+#include "distances_rvv.h"
+#endif
+
 #if defined(__ARM_FEATURE_SVE)
 #include "distances_sve.h"
 #endif
@@ -104,6 +108,15 @@ decltype(int8_vec_L2sqr_batch_4) int8_vec_L2sqr_batch_4 = int8_vec_L2sqr_batch_4
 decltype(fvec_masked_sum) fvec_masked_sum = fvec_masked_sum_ref;
 decltype(rabitq_dp_popcnt) rabitq_dp_popcnt = rabitq_dp_popcnt_ref;
 
+// minhash
+decltype(u64_binary_search_eq) u64_binary_search_eq = u64_binary_search_eq_ref;
+decltype(u64_binary_search_ge) u64_binary_search_ge = u64_binary_search_ge_ref;
+decltype(calculate_hash) calculate_hash = calculate_hash_ref;
+decltype(u32_jaccard_distance) u32_jaccard_distance = u32_jaccard_distance_ref;
+decltype(u32_jaccard_distance_batch_4) u32_jaccard_distance_batch_4 = u32_jaccard_distance_batch_4_ref;
+decltype(u64_jaccard_distance) u64_jaccard_distance = u64_jaccard_distance_ref;
+decltype(minhash_lsh_hit) minhash_lsh_hit = minhash_lsh_hit_ref;
+decltype(u64_jaccard_distance_batch_4) u64_jaccard_distance_batch_4 = u64_jaccard_distance_batch_4_ref;
 ///////////////////////////////////////////////////////////////////////////////
 #if defined(__x86_64__)
 bool
@@ -276,7 +289,14 @@ fvec_hook(std::string& simd_type) {
         } else {
             rabitq_dp_popcnt = rabitq_dp_popcnt_avx512;
         }
-
+        // minhash
+        u64_binary_search_eq = u64_binary_search_eq_avx512;
+        u64_binary_search_ge = u64_binary_search_ge_avx512;
+        calculate_hash = calculate_hash_avx512;
+        u32_jaccard_distance = u32_jaccard_distance_ref;
+        u32_jaccard_distance_batch_4 = u32_jaccard_distance_batch_4_ref;
+        u64_jaccard_distance = u64_jaccard_distance_ref;
+        u64_jaccard_distance_batch_4 = u64_jaccard_distance_batch_4_ref;
         //
         simd_type = "AVX512";
         support_pq_fast_scan = true;
@@ -447,6 +467,7 @@ fvec_hook(std::string& simd_type) {
 
         fvec_inner_product = fvec_inner_product_sve;
         fvec_L2sqr_ny = fvec_L2sqr_ny_sve;
+        fvec_L2sqr_ny_nearest = fvec_L2sqr_ny_nearest_sve;
         fvec_inner_products_ny = fvec_inner_products_ny_sve;
 
         ivec_inner_product = ivec_inner_product_neon;
@@ -458,11 +479,21 @@ fvec_hook(std::string& simd_type) {
         fp16_vec_norm_L2sqr = fp16_vec_norm_L2sqr_sve;
 
         // bf16
-        bf16_vec_inner_product = bf16_vec_inner_product_neon;
-        bf16_vec_L2sqr = bf16_vec_L2sqr_neon;
-        bf16_vec_norm_L2sqr = bf16_vec_norm_L2sqr_neon;
+        bf16_vec_inner_product = bf16_vec_inner_product_sve;
+        bf16_vec_L2sqr = bf16_vec_L2sqr_sve;
+        bf16_vec_norm_L2sqr = bf16_vec_norm_L2sqr_sve;
         fvec_L2sqr_batch_4 = fvec_L2sqr_batch_4_sve;
         fvec_inner_product_batch_4 = fvec_inner_product_batch_4_sve;
+
+        bf16_vec_L2sqr_batch_4 = bf16_vec_L2sqr_batch_4_sve;
+        bf16_vec_inner_product_batch_4 = bf16_vec_inner_product_batch_4_sve;
+
+        // int8
+        int8_vec_L2sqr = int8_vec_L2sqr_sve;
+        int8_vec_norm_L2sqr = int8_vec_norm_L2sqr_sve;
+        int8_vec_L2sqr_batch_4 = int8_vec_L2sqr_batch_4_sve;
+        int8_vec_inner_product = int8_vec_inner_product_sve;
+        int8_vec_inner_product_batch_4 = int8_vec_inner_product_batch_4_sve;
 
         simd_type = "SVE";
         support_pq_fast_scan = true;
@@ -476,6 +507,7 @@ fvec_hook(std::string& simd_type) {
         fvec_Linf = fvec_Linf_neon;
         fvec_norm_L2sqr = fvec_norm_L2sqr_neon;
         fvec_L2sqr_ny = fvec_L2sqr_ny_neon;
+        fvec_L2sqr_ny_nearest = fvec_L2sqr_ny_nearest_neon;
         fvec_inner_products_ny = fvec_inner_products_ny_neon;
         fvec_madd = fvec_madd_neon;
         fvec_madd_and_argmin = fvec_madd_and_argmin_neon;
@@ -485,9 +517,6 @@ fvec_hook(std::string& simd_type) {
 
         fvec_inner_product_batch_4 = fvec_inner_product_batch_4_neon;
         fvec_L2sqr_batch_4 = fvec_L2sqr_batch_4_neon;
-
-        ivec_inner_product = ivec_inner_product_neon;
-        ivec_L2sqr = ivec_L2sqr_neon;
 
         // fp16
         fp16_vec_inner_product = fp16_vec_inner_product_neon;
@@ -510,6 +539,49 @@ fvec_hook(std::string& simd_type) {
         support_pq_fast_scan = true;
 #endif
     }
+#endif
+
+#if defined(__riscv_vector)
+    fvec_inner_product = fvec_inner_product_rvv;
+    fvec_L1 = fvec_L1_rvv;
+    fvec_Linf = fvec_Linf_rvv;
+
+    fvec_L2sqr = fvec_L2sqr_rvv;
+    fvec_L2sqr_ny_transposed = fvec_L2sqr_ny_transposed_rvv;
+    fvec_inner_products_ny = fvec_inner_products_ny_rvv;
+    fvec_inner_product_batch_4 = fvec_inner_product_batch_4_rvv;
+    fvec_L2sqr_batch_4 = fvec_L2sqr_batch_4_rvv;
+
+    fvec_norm_L2sqr = fvec_norm_L2sqr_rvv;
+    fvec_L2sqr_ny = fvec_L2sqr_ny_rvv;
+    fvec_L2sqr_ny_nearest = fvec_L2sqr_ny_nearest_rvv;
+    fvec_L2sqr_ny_nearest_y_transposed = fvec_L2sqr_ny_nearest_y_transposed_rvv;
+    fvec_madd = fvec_madd_rvv;
+    fvec_madd_and_argmin = fvec_madd_and_argmin_rvv;
+
+    ivec_inner_product = ivec_inner_product_rvv;
+    ivec_L2sqr = ivec_L2sqr_rvv;
+
+    int8_vec_inner_product = int8_vec_inner_product_rvv;
+    int8_vec_L2sqr = int8_vec_L2sqr_rvv;
+    int8_vec_norm_L2sqr = int8_vec_norm_L2sqr_rvv;
+    int8_vec_inner_product_batch_4 = int8_vec_inner_product_batch_4_rvv;
+    int8_vec_L2sqr_batch_4 = int8_vec_L2sqr_batch_4_rvv;
+
+    fp16_vec_inner_product = fp16_vec_inner_product_rvv;
+    fp16_vec_L2sqr = fp16_vec_L2sqr_rvv;
+    fp16_vec_norm_L2sqr = fp16_vec_norm_L2sqr_rvv;
+    fp16_vec_inner_product_batch_4 = fp16_vec_inner_product_batch_4_rvv;
+    fp16_vec_L2sqr_batch_4 = fp16_vec_L2sqr_batch_4_rvv;
+
+    bf16_vec_inner_product = bf16_vec_inner_product_rvv;
+    bf16_vec_L2sqr = bf16_vec_L2sqr_rvv;
+    bf16_vec_norm_L2sqr = bf16_vec_norm_L2sqr_rvv;
+    bf16_vec_inner_product_batch_4 = bf16_vec_inner_product_batch_4_rvv;
+    bf16_vec_L2sqr_batch_4 = bf16_vec_L2sqr_batch_4_rvv;
+
+    simd_type = "RVV";
+    support_pq_fast_scan = false;
 #endif
 
 // ToDo MG: include VSX intrinsics via distances_vsx once _ref tests succeed

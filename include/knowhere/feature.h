@@ -12,6 +12,8 @@
 // License for the specific language governing permissions and limitations under
 // the License.
 
+#include <cstdint>
+
 #ifndef FEATURE_H
 #define FEATURE_H
 
@@ -25,11 +27,13 @@ constexpr uint64_t FLOAT32 = 1UL << 1;
 constexpr uint64_t FP16 = 1UL << 2;
 // vector datatype support : bf16
 constexpr uint64_t BF16 = 1UL << 3;
-// vector datatype support : sparse_float32
-constexpr uint64_t SPARSE_FLOAT32 = 1UL << 4;
+// vector datatype support : sparse_u32_f32
+constexpr uint64_t SPARSE_U32_F32 = 1UL << 4;
 // vector datatype support : int8
 constexpr uint64_t INT8 = 1UL << 5;
 
+// This flag indicates that the index is a emb list index
+constexpr uint64_t EMB_LIST = 1UL << 15;
 // This flag indicates that there is no need to create any index structure (build stage can be skipped)
 constexpr uint64_t NO_TRAIN = 1UL << 16;
 // This flag indicates that the index defaults to KNN search, meaning the recall is 100% (no precision loss compared
@@ -44,10 +48,12 @@ constexpr uint64_t MMAP = 1UL << 19;
 constexpr uint64_t MV = 1UL << 20;
 // This flag indicates that the index need disk during search stage
 constexpr uint64_t DISK = 1UL << 21;
+// This flag indicates that the index will be lazy loaded
+constexpr uint64_t LAZY_LOAD = 1UL << 22;
 
 constexpr uint64_t NONE = 0UL;
 
-constexpr uint64_t ALL_TYPE = BINARY | FLOAT32 | FP16 | BF16 | SPARSE_FLOAT32 | INT8;
+constexpr uint64_t ALL_TYPE = BINARY | FLOAT32 | FP16 | BF16 | SPARSE_U32_F32 | INT8;
 constexpr uint64_t ALL_DENSE_TYPE = BINARY | FLOAT32 | FP16 | BF16 | INT8;
 constexpr uint64_t ALL_DENSE_FLOAT_TYPE = FLOAT32 | FP16 | BF16;
 

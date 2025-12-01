@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <map>
 #include <string>
+#include <unordered_map>
 
 namespace knowhere {
 
@@ -61,11 +63,15 @@ constexpr const char* INDEX_VDPU_FLAT = "VDPU_FLAT";
 constexpr const char* INDEX_VDPU_IVF_FLAT = "VDPU_IVF_FLAT";
 
 constexpr const char* INDEX_DISKANN = "DISKANN";
+constexpr const char* INDEX_AISAQ = "AISAQ";
+constexpr const char* INDEX_MINHASH_LSH = "MINHASH_LSH";
 
 constexpr const char* INDEX_SPARSE_INVERTED_INDEX = "SPARSE_INVERTED_INDEX";
 constexpr const char* INDEX_SPARSE_WAND = "SPARSE_WAND";
 constexpr const char* INDEX_SPARSE_INVERTED_INDEX_CC = "SPARSE_INVERTED_INDEX_CC";
 constexpr const char* INDEX_SPARSE_WAND_CC = "SPARSE_WAND_CC";
+
+constexpr const char* INDEX_CARDINAL_TIERED = "CARDINAL_TIERED";
 }  // namespace IndexEnum
 
 namespace ClusterEnum {
@@ -111,6 +117,10 @@ constexpr const char* BM25_B = "bm25_b";
 // average document length
 constexpr const char* BM25_AVGDL = "bm25_avgdl";
 constexpr const char* DIM_MAX_SCORE_RATIO = "dim_max_score_ratio";
+
+// emb list meta
+constexpr const char* EMB_LIST_META = "EMB_LIST_META";
+constexpr const char* EMB_LIST_OFFSET = "EMB_LIST_OFFSET";
 };  // namespace meta
 
 namespace indexparam {
@@ -176,6 +186,15 @@ constexpr const char* BUILD_DRAM_BUDGET_GB = "build_dram_budget_gb";
 constexpr const char* BEAMWIDTH = "beamwidth";
 constexpr const char* SEARCH_CACHE_BUDGET_GB = "search_cache_budget_gb";
 constexpr const char* SEARCH_LIST_SIZE = "search_list_size";
+constexpr const char* DISK_PQ_DIMS = "disk_pq_dims";
+
+// AISAQ Params
+constexpr const char* REARRANGE = "rearrange";
+constexpr const char* NUM_ENTRY_POINTS = "num_entry_points";
+constexpr const char* INLINE_PQ = "inline_pq";
+constexpr const char* PQ_CACHE_SIZE = "pq_cache_size";
+constexpr const char* PQ_READ_PAGE_CACHE_SIZE = "pq_read_page_cache_size";
+constexpr const char* VECTORS_BEAMWIDTH = "vectors_beamwidth";
 
 // FAISS additional Params
 constexpr const char* HNSW_REFINE = "refine";
@@ -201,6 +220,20 @@ constexpr const char* USE_ALL_CANDIDATES_FOR_SEARCH = "use_all_candidates_for_se
 constexpr const char* USE_MINIMUM_INDEX_OF_NEIGHBORS = "use_minimum_index_of_neighbors";
 constexpr const char* MINIMUM_COUNT = "minimum_count";
 
+// minhash meta Params
+constexpr const char* MH_ELEMENT_BIT_WIDTH = "mh_element_bit_width";
+constexpr const char* MH_LSH_SEARCH_WITH_JACCARD = "mh_search_with_jaccard";
+// minhash lsh index params
+constexpr const char* MH_LSH_ALIGNED_BLOCK_SIZE = "mh_lsh_aligned_block_size";
+constexpr const char* MH_LSH_BAND = "mh_lsh_band";
+constexpr const char* MH_LSH_SHARED_BLOOM_FILTER = "mh_lsh_shared_bloom_filter";
+constexpr const char* MH_LSH_BLOOM_FALSE_POSITIVE_RPOB = "mh_lsh_bloom_false_positive_prob";
+constexpr const char* MH_LSH_HASH_CODE_IN_MEM = "mh_lsh_code_in_mem";
+constexpr const char* MH_LSH_REFINE_K = "refine_k";
+constexpr const char* MH_LSH_BATCH_SEARCH = "mh_lsh_batch_search";
+
+// Emb List Index Params
+constexpr const char* RETRIEVAL_ANN_RATIO = "retrieval_ann_ratio";
 }  // namespace indexparam
 
 using MetricType = std::string;
@@ -211,9 +244,23 @@ constexpr const char* L2 = "L2";
 constexpr const char* COSINE = "COSINE";
 constexpr const char* HAMMING = "HAMMING";
 constexpr const char* JACCARD = "JACCARD";
+constexpr const char* MHJACCARD = "MHJACCARD";
 constexpr const char* SUBSTRUCTURE = "SUBSTRUCTURE";
 constexpr const char* SUPERSTRUCTURE = "SUPERSTRUCTURE";
 constexpr const char* BM25 = "BM25";
+// emb list
+constexpr const char* MAX_SIM = "MAX_SIM";  // same as MAX_SIM_COSINE
+constexpr const char* MAX_SIM_COSINE = "MAX_SIM_COSINE";
+constexpr const char* MAX_SIM_IP = "MAX_SIM_IP";
+constexpr const char* MAX_SIM_L2 = "MAX_SIM_L2";
+constexpr const char* MAX_SIM_HAMMING = "MAX_SIM_HAMMING";
+constexpr const char* MAX_SIM_JACCARD = "MAX_SIM_JACCARD";
+constexpr const char* DTW = "DTW";  // same as DTW_COSINE
+constexpr const char* DTW_COSINE = "DTW_COSINE";
+constexpr const char* DTW_IP = "DTW_IP";
+constexpr const char* DTW_L2 = "DTW_L2";
+constexpr const char* DTW_HAMMING = "DTW_HAMMING";
+constexpr const char* DTW_JACCARD = "DTW_JACCARD";
 }  // namespace metric
 
 enum VecType {
@@ -231,5 +278,4 @@ enum RefineType {
     FLOAT16_QUANT,
     BFLOAT16_QUANT,
 };
-
 }  // namespace knowhere

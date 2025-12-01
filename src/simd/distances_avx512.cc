@@ -17,9 +17,11 @@
 
 #include <cassert>
 #include <cstdio>
+#include <iostream>
 #include <string>
 
 #include "faiss/impl/platform_macros.h"
+#include "xxhash.h"
 
 namespace faiss {
 
@@ -908,5 +910,303 @@ rabitq_dp_popcnt_avx512(const uint8_t* q, const uint8_t* x, const size_t d, cons
     return dot;
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// minhash
+int
+u64_binary_search_eq_avx512(const uint64_t* arr, const size_t size, const uint64_t key) {
+    if (size == 0) {
+        return -1;
+    }
+    constexpr int CHUNK_SIZE = 8;
+    const __m512i vtarget = _mm512_set1_epi64(key);
+
+    if (size <= 32) {
+        for (size_t i = 0; i + CHUNK_SIZE <= size; i += CHUNK_SIZE) {
+            __m512i vdata = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(&arr[i]));
+            __mmask8 eq_mask = _mm512_cmpeq_epu64_mask(vdata, vtarget);
+            if (eq_mask != 0) {
+                return static_cast<int>(i + __builtin_ctz(eq_mask));
+            }
+        }
+
+        for (size_t i = (size / CHUNK_SIZE) * CHUNK_SIZE; i < size; ++i) {
+            if (arr[i] == key) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    intptr_t left = 0;
+    intptr_t right = static_cast<intptr_t>(size) - 1;
+
+    if (size > 128) {
+        while (right - left + 1 >= CHUNK_SIZE * 2) {
+            intptr_t mid = left + (right - left) / 2;
+
+            intptr_t chunk_start = std::max(left, mid - CHUNK_SIZE / 2);
+            chunk_start = (chunk_start / CHUNK_SIZE) * CHUNK_SIZE;
+
+            if (chunk_start + CHUNK_SIZE <= static_cast<intptr_t>(size) && chunk_start + CHUNK_SIZE - 1 <= right) {
+                __m512i vdata = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(&arr[chunk_start]));
+
+                __mmask8 eq_mask = _mm512_cmpeq_epu64_mask(vdata, vtarget);
+                if (eq_mask != 0) {
+                    return static_cast<int>(chunk_start + __builtin_ctz(eq_mask));
+                }
+
+                uint64_t chunk_mid_value = arr[chunk_start + CHUNK_SIZE / 2];
+
+                if (chunk_mid_value < key) {
+                    left = chunk_start + CHUNK_SIZE;
+                } else {
+                    right = chunk_start - 1;
+                }
+            } else {
+                if (arr[mid] == key) {
+                    return static_cast<int>(mid);
+                } else if (arr[mid] < key) {
+                    left = mid + 1;
+                } else {
+                    right = mid - 1;
+                }
+            }
+        }
+    }
+
+    while (left <= right) {
+        intptr_t mid = left + (right - left) / 2;
+        if (arr[mid] == key) {
+            return static_cast<int>(mid);
+        } else if (arr[mid] < key) {
+            left = mid + 1;
+        } else {
+            right = mid - 1;
+        }
+    }
+
+    return -1;
+}
+int
+u64_binary_search_ge_avx512(const uint64_t* data, const size_t size, const uint64_t target) {
+    if (size == 0) {
+        return -1;
+    }
+
+    constexpr int CHUNK_SIZE = 8;
+    const __m512i v_target = _mm512_set1_epi64(target);
+    int left = 0;
+    int right = static_cast<int>(size) - 1;
+    int result = -1;
+
+    while (right - left + 1 >= CHUNK_SIZE * 4) {
+        int mid = left + (right - left) / 2;
+
+        int aligned_mid = (mid / CHUNK_SIZE) * CHUNK_SIZE;
+
+        if (aligned_mid + CHUNK_SIZE - 1 >= static_cast<int>(size)) {
+            aligned_mid = static_cast<int>(size) - CHUNK_SIZE;
+        }
+        if (aligned_mid < left) {
+            aligned_mid = left;
+        }
+
+        if (aligned_mid + CHUNK_SIZE <= static_cast<int>(size)) {
+            __m512i v_data = _mm512_loadu_si512(reinterpret_cast<const __m512i*>(&data[aligned_mid]));
+            __mmask8 ge_mask = _mm512_cmpge_epu64_mask(v_data, v_target);
+
+            if (ge_mask != 0) {
+                right = aligned_mid + CHUNK_SIZE - 1;
+            } else {
+                left = aligned_mid + CHUNK_SIZE;
+            }
+        } else {
+            if (data[mid] >= target) {
+                result = mid;
+                right = mid - 1;
+            } else {
+                left = mid + 1;
+            }
+        }
+    }
+
+    while (left <= right) {
+        int mid = left + (right - left) / 2;
+        if (data[mid] >= target) {
+            result = mid;
+            right = mid - 1;
+        } else {
+            left = mid + 1;
+        }
+    }
+
+    return result;
+}
+
+uint64_t
+calculate_hash_avx512(const char* data, size_t size) {
+    return XXH3_64bits(data, size);
+}
+
+float
+u32_jaccard_distance_avx512(const char* x, const char* y, size_t element_length, size_t element_size) {
+    const uint32_t* u32_x = reinterpret_cast<const uint32_t*>(x);
+    const uint32_t* u32_y = reinterpret_cast<const uint32_t*>(y);
+    __m512i equal_sum = _mm512_setzero_si512();
+    int64_t count = element_length;
+    while (count - 16 > 0) {
+        __m512i vec_x = _mm512_loadu_si512(u32_x);
+        __m512i vec_y = _mm512_loadu_si512(u32_y);
+        __mmask16 cmp_result = _mm512_cmpeq_epu32_mask(vec_x, vec_y);
+        equal_sum = _mm512_add_epi32(equal_sum, _mm512_maskz_set1_epi32(cmp_result, 1));
+        count -= 16;
+        u32_x += 16;
+        u32_y += 16;
+    }
+    if (count > 0) {
+        const __mmask16 mask = (1U << count) - 1U;
+        auto mx = _mm512_maskz_loadu_epi32(mask, u32_x);
+        auto my = _mm512_maskz_loadu_epi32(mask, u32_y);
+        __mmask16 cmp_result = _mm512_cmpeq_epu32_mask(mx, my);
+        equal_sum = _mm512_add_epi32(equal_sum, _mm512_maskz_set1_epi32(cmp_result, 1));
+    }
+    uint32_t sum = _mm512_reduce_add_epi32(equal_sum);
+    return float(sum) / float(element_length);
+}
+void
+u32_jaccard_distance_batch_4_avx512(const char* x, const char* y0, const char* y1, const char* y2, const char* y3,
+                                    size_t element_length, size_t element_size, float& dis0, float& dis1, float& dis2,
+                                    float& dis3) {
+    const uint32_t* u32_x = reinterpret_cast<const uint32_t*>(x);
+    const uint32_t* u32_y0 = reinterpret_cast<const uint32_t*>(y0);
+    const uint32_t* u32_y1 = reinterpret_cast<const uint32_t*>(y1);
+    const uint32_t* u32_y2 = reinterpret_cast<const uint32_t*>(y2);
+    const uint32_t* u32_y3 = reinterpret_cast<const uint32_t*>(y3);
+    int64_t count = element_length;
+    uint32_t d0, d1, d2, d3;
+    d0 = d1 = d2 = d3 = 0;
+    while (count - 16 > 0) {
+        __m512i vec_x = _mm512_loadu_si512(u32_x);
+        __m512i vec_y0 = _mm512_loadu_si512(u32_y0);
+        __m512i vec_y1 = _mm512_loadu_si512(u32_y1);
+        __m512i vec_y2 = _mm512_loadu_si512(u32_y2);
+        __m512i vec_y3 = _mm512_loadu_si512(u32_y3);
+        __mmask16 cmp_result0 = _mm512_cmpeq_epu32_mask(vec_x, vec_y0);
+        __mmask16 cmp_result1 = _mm512_cmpeq_epu32_mask(vec_x, vec_y1);
+        __mmask16 cmp_result2 = _mm512_cmpeq_epu32_mask(vec_x, vec_y2);
+        __mmask16 cmp_result3 = _mm512_cmpeq_epu32_mask(vec_x, vec_y3);
+        d0 += __builtin_popcount(static_cast<unsigned int>(cmp_result0));
+        d1 += __builtin_popcount(static_cast<unsigned int>(cmp_result1));
+        d2 += __builtin_popcount(static_cast<unsigned int>(cmp_result2));
+        d3 += __builtin_popcount(static_cast<unsigned int>(cmp_result3));
+        count -= 16;
+        u32_x += 16;
+        u32_y0 += 16;
+        u32_y1 += 16;
+        u32_y2 += 16;
+        u32_y3 += 16;
+    }
+    if (count > 0) {
+        const __mmask16 mask = (1U << count) - 1U;
+        auto mx = _mm512_maskz_loadu_epi32(mask, u32_x);
+        auto my0 = _mm512_maskz_loadu_epi32(mask, u32_y0);
+        auto my1 = _mm512_maskz_loadu_epi32(mask, u32_y1);
+        auto my2 = _mm512_maskz_loadu_epi32(mask, u32_y2);
+        auto my3 = _mm512_maskz_loadu_epi32(mask, u32_y3);
+        __mmask16 cmp_result0 = _mm512_cmpeq_epu32_mask(mx, my0);
+        __mmask16 cmp_result1 = _mm512_cmpeq_epu32_mask(mx, my1);
+        __mmask16 cmp_result2 = _mm512_cmpeq_epu32_mask(mx, my2);
+        __mmask16 cmp_result3 = _mm512_cmpeq_epu32_mask(mx, my3);
+        d0 += __builtin_popcount(static_cast<unsigned int>(cmp_result0));
+        d1 += __builtin_popcount(static_cast<unsigned int>(cmp_result1));
+        d2 += __builtin_popcount(static_cast<unsigned int>(cmp_result2));
+        d3 += __builtin_popcount(static_cast<unsigned int>(cmp_result3));
+    }
+    dis0 = float(d0) / float(element_length);
+    dis1 = float(d1) / float(element_length);
+    dis2 = float(d2) / float(element_length);
+    dis3 = float(d3) / float(element_length);
+}
+
+float
+u64_jaccard_distance_avx512(const char* x, const char* y, size_t element_length, size_t element_size) {
+    const uint64_t* u64_x = reinterpret_cast<const uint64_t*>(x);
+    const uint64_t* u64_y = reinterpret_cast<const uint64_t*>(y);
+    __m512i equal_sum = _mm512_setzero_si512();
+    int64_t count = element_length;
+    while (count - 8 > 0) {
+        __m512i vec_x = _mm512_loadu_si512(u64_x);
+        __m512i vec_y = _mm512_loadu_si512(u64_y);
+        __mmask8 cmp_result = _mm512_cmpeq_epu64_mask(vec_x, vec_y);
+        equal_sum = _mm512_add_epi32(equal_sum, _mm512_maskz_set1_epi32(cmp_result, 1));
+
+        count -= 8;
+        u64_x += 8;
+        u64_y += 8;
+    }
+    if (count > 0) {
+        const __mmask16 mask = (1U << count) - 1U;
+        auto mx = _mm512_maskz_loadu_epi64(mask, u64_x);
+        auto my = _mm512_maskz_loadu_epi64(mask, u64_y);
+        __mmask16 cmp_result = _mm512_cmpeq_epu64_mask(mx, my);
+        equal_sum = _mm512_add_epi32(equal_sum, _mm512_maskz_set1_epi32(cmp_result, 1));
+    }
+    uint32_t sum = _mm512_reduce_add_epi32(equal_sum);
+    return float(sum) / element_length;
+}
+void
+u64_jaccard_distance_batch_4_avx512(const char* x, const char* y0, const char* y1, const char* y2, const char* y3,
+                                    size_t element_length, size_t element_size, float& dis0, float& dis1, float& dis2,
+                                    float& dis3) {
+    const uint64_t* u64_x = reinterpret_cast<const uint64_t*>(x);
+    const uint64_t* u64_y0 = reinterpret_cast<const uint64_t*>(y0);
+    const uint64_t* u64_y1 = reinterpret_cast<const uint64_t*>(y1);
+    const uint64_t* u64_y2 = reinterpret_cast<const uint64_t*>(y2);
+    const uint64_t* u64_y3 = reinterpret_cast<const uint64_t*>(y3);
+    int64_t count = element_length;
+    uint64_t d0, d1, d2, d3;
+    d0 = d1 = d2 = d3 = 0;
+    while (count - 16 > 0) {
+        __m512i vec_x = _mm512_loadu_si512(u64_x);
+        __m512i vec_y0 = _mm512_loadu_si512(u64_y0);
+        __m512i vec_y1 = _mm512_loadu_si512(u64_y1);
+        __m512i vec_y2 = _mm512_loadu_si512(u64_y2);
+        __m512i vec_y3 = _mm512_loadu_si512(u64_y3);
+        __mmask8 cmp_result0 = _mm512_cmpeq_epu64_mask(vec_x, vec_y0);
+        __mmask8 cmp_result1 = _mm512_cmpeq_epu64_mask(vec_x, vec_y1);
+        __mmask8 cmp_result2 = _mm512_cmpeq_epu64_mask(vec_x, vec_y2);
+        __mmask8 cmp_result3 = _mm512_cmpeq_epu64_mask(vec_x, vec_y3);
+        d0 += __builtin_popcount(static_cast<unsigned int>(cmp_result0));
+        d1 += __builtin_popcount(static_cast<unsigned int>(cmp_result1));
+        d2 += __builtin_popcount(static_cast<unsigned int>(cmp_result2));
+        d3 += __builtin_popcount(static_cast<unsigned int>(cmp_result3));
+        count -= 8;
+        u64_x += 8;
+        u64_y0 += 8;
+        u64_y1 += 8;
+        u64_y2 += 8;
+        u64_y3 += 8;
+    }
+    if (count > 0) {
+        const __mmask16 mask = (1U << count) - 1U;
+        auto mx = _mm512_maskz_loadu_epi32(mask, u64_x);
+        auto my0 = _mm512_maskz_loadu_epi32(mask, u64_y0);
+        auto my1 = _mm512_maskz_loadu_epi32(mask, u64_y1);
+        auto my2 = _mm512_maskz_loadu_epi32(mask, u64_y2);
+        auto my3 = _mm512_maskz_loadu_epi32(mask, u64_y3);
+        __mmask8 cmp_result0 = _mm512_cmpeq_epu64_mask(mx, my0);
+        __mmask8 cmp_result1 = _mm512_cmpeq_epu64_mask(mx, my1);
+        __mmask8 cmp_result2 = _mm512_cmpeq_epu64_mask(mx, my2);
+        __mmask8 cmp_result3 = _mm512_cmpeq_epu64_mask(mx, my3);
+        d0 += __builtin_popcount(static_cast<unsigned int>(cmp_result0));
+        d1 += __builtin_popcount(static_cast<unsigned int>(cmp_result1));
+        d2 += __builtin_popcount(static_cast<unsigned int>(cmp_result2));
+        d3 += __builtin_popcount(static_cast<unsigned int>(cmp_result3));
+    }
+    dis0 = float(d0) / element_length;
+    dis1 = float(d1) / element_length;
+    dis2 = float(d2) / element_length;
+    dis3 = float(d3) / element_length;
+}
 }  // namespace faiss
 #endif

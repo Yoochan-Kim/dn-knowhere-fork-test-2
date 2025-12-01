@@ -44,7 +44,7 @@
 #include "io/memory_io.h"
 #include "knowhere/bitsetview_idselector.h"
 #include "knowhere/comp/index_param.h"
-#include "knowhere/comp/thread_pool.h"
+#include "knowhere/comp/task.h"
 #include "knowhere/comp/time_recorder.h"
 #include "knowhere/config.h"
 #include "knowhere/expected.h"
@@ -328,15 +328,43 @@ class BaseFaissRegularIndexNode : public BaseFaissIndexNode {
         // a temporary yet expensive workaround
         faiss::cppcontrib::knowhere::CountSizeIOWriter writer;
         for (const auto& index : indexes) {
-            faiss::write_index(index.get(), &writer); 
-            /***
-            * TODO(yoochan.kim)
-            * faiss/impl/index_write.cpp::write_index doesn't have dynamic_cast logic for VdpuIndexHNSW. 
-            * When index.Size() is called, it will throw an error.
-            ***/
+            faiss::write_index(index.get(), &writer);
         }
 
+        // todo
         return writer.total_size;
+    }
+
+    std::shared_ptr<std::vector<uint32_t>>
+    GetInternalIdToExternalIdMap() const override {
+        auto internal_offset_to_label = std::make_shared<std::vector<uint32_t>>();
+        assert(indexes.size() > 0);
+        if (indexes.size() == 1) {
+            // without mv-only labels, the id mapping is the same as the internal offset.
+            internal_offset_to_label->resize(Count());
+            std::iota(internal_offset_to_label->begin(), internal_offset_to_label->end(), 0);
+        } else {
+            // faiss_hnsw has stored mv-only labels (id mapping for each mv-index) *separately*, not a contiguous
+            // memory block. Note that the mv-only labels have a fixed serialization format; changing the design of
+            // labels would affect index version compatibility.
+            // so a temporary vector must be created to memcpy all id mappings.
+            auto total_size = index_rows_sum[index_rows_sum.size() - 1];
+            assert(total_size == Count());
+            internal_offset_to_label->resize(total_size);
+            for (auto par_idx = 0; par_idx < index_rows_sum.size() - 1; ++par_idx) {
+                auto par_size = index_rows_sum[par_idx + 1] - index_rows_sum[par_idx];
+                assert(par_size == labels[par_idx]->size());
+                std::memcpy(internal_offset_to_label->data() + index_rows_sum[par_idx], labels[par_idx]->data(),
+                            par_size * sizeof(uint32_t));
+            }
+        }
+        return internal_offset_to_label;
+    }
+
+    Status
+    SetInternalIdToMostExternalIdMap(std::vector<uint32_t>&& map) override {
+        internal_offset_to_most_external_id = std::move(map);
+        return Status::success;
     }
 
  protected:
@@ -350,9 +378,11 @@ class BaseFaissRegularIndexNode : public BaseFaissIndexNode {
     std::vector<uint32_t> index_rows_sum;
     // label to locate internal offset
     std::vector<uint32_t> label_to_internal_offset;
+    // internal offset to most external id, only for 1-hop bitset check
+    std::vector<uint32_t> internal_offset_to_most_external_id;
 
     int
-    getIndexToSearchByScalarInfo(const FaissHnswConfig& config, const BitsetView& bitset) const {
+    getIndexToSearchByScalarInfo(const BitsetView& bitset) const {
         if (indexes.size() == 1) {
             return 0;
         }
@@ -366,8 +396,11 @@ class BaseFaissRegularIndexNode : public BaseFaissIndexNode {
             return 0;
         }
         size_t first_valid_index = bitset.get_first_valid_index();
-        auto it = std::lower_bound(index_rows_sum.begin(), index_rows_sum.end(),
-                                   label_to_internal_offset[first_valid_index] + 1);
+        if (!bitset.has_out_ids()) {
+            first_valid_index = label_to_internal_offset[first_valid_index];
+        }
+        auto it = std::upper_bound(index_rows_sum.begin(), index_rows_sum.end(), first_valid_index);
+
         if (it == index_rows_sum.end()) {
             LOG_KNOWHERE_WARNING_ << "can not find vector of offset " << label_to_internal_offset[first_valid_index];
             return -1;
@@ -457,6 +490,15 @@ convert_rows_to_fp32(const void* const __restrict src_in, float* const __restric
             }
         }
         return true;
+    } else if (src_data_format == DataFormatEnum::bin1) {
+        const knowhere::bin1* const src = reinterpret_cast<const knowhere::bin1*>(src_in);
+        auto uint8_dim = (dim + 7) / 8;
+        for (size_t i = 0; i < nrows; i++) {
+            for (size_t j = 0; j < uint8_dim; ++j) {
+                dst[i * dim + j] = (float)(src[offsets[i] * uint8_dim + j]);
+            }
+        }
+        return true;
     } else {
         // unknown
         return false;
@@ -489,6 +531,23 @@ convert_rows_to_fp32(const void* const __restrict src_in, float* const __restric
         const knowhere::int8* const src = reinterpret_cast<const knowhere::int8*>(src_in);
         for (size_t i = 0; i < nrows * dim; i++) {
             dst[i] = (float)(src[i + start_row * dim]);
+        }
+        return true;
+    } else if (src_data_format == DataFormatEnum::bin1) {
+        // NOTE: This is a little bit weird conversion. The source (`src_in`) is a uint8_t byte stream,
+        // where each query_row has ((dim + 7) / 8) * 8 bits, and the total is nrows * ((dim + 7) / 8) * 8 bits.
+        // But the final format required is nrows * dim * 32 bits (float).
+        // There are actually two conversions happening here:
+        // 1. Each uint8_t value must be converted to float (in `BinarySQDistanceComputerWrapper::set_query`
+        //    and `ScalarQuantizer::compute_codes`), it will be converted back to uint8_t). [same as int8]
+        // 2. Each row must occupy dim * 32 bits of space, even if not all bits are filled;
+        //    this is required by the convention set in `ScalarQuantizer::compute_codes`.
+        const knowhere::bin1* const src = reinterpret_cast<const knowhere::bin1*>(src_in);
+        auto uint8_dim = (dim + 7) / 8;
+        for (size_t i = 0; i < nrows; i++) {
+            for (size_t j = 0; j < uint8_dim; j++) {
+                dst[i * dim + j] = (float)(src[(start_row + i) * uint8_dim + j]);
+            }
         }
         return true;
     } else {
@@ -528,6 +587,16 @@ convert_rows_from_fp32(const float* const __restrict src, void* const __restrict
             dst[i + start_row * dim] = (knowhere::int8)src[i];
         }
         return true;
+    } else if (dst_data_format == DataFormatEnum::bin1) {
+        knowhere::bin1* const dst = reinterpret_cast<knowhere::bin1*>(dst_in);
+        auto uint8_dim = (dim + 7) / 8;
+        for (size_t i = 0; i < nrows * uint8_dim; i++) {
+            KNOWHERE_THROW_IF_NOT_MSG(src[i] >= std::numeric_limits<knowhere::bin1>::min() &&
+                                          src[i] <= std::numeric_limits<knowhere::bin1>::max(),
+                                      "convert float to bin1(uint8_t) overflow");
+            dst[i + start_row * uint8_dim] = (knowhere::bin1)src[i];
+        }
+        return true;
     } else {
         // unknown
         return false;
@@ -545,6 +614,8 @@ convert_ds_to_float(const DataSetPtr& src, DataFormatEnum data_format) {
         return ConvertFromDataTypeIfNeeded<knowhere::bf16>(src);
     } else if (data_format == DataFormatEnum::int8) {
         return ConvertFromDataTypeIfNeeded<knowhere::int8>(src);
+    } else if (data_format == DataFormatEnum::bin1) {
+        return ConvertFromDataTypeIfNeeded<knowhere::bin1>(src);
     }
     return nullptr;
 }
@@ -642,6 +713,8 @@ get_index_data_format(const faiss::Index* index) {
             return DataFormatEnum::fp16;
         } else if (index_sq->sq.qtype == faiss::ScalarQuantizer::QT_8bit_direct_signed) {
             return DataFormatEnum::int8;
+        } else if (index_sq->sq.qtype == faiss::ScalarQuantizer::QT_1bit_direct) {
+            return DataFormatEnum::bin1;
         } else {
             return std::nullopt;
         }
@@ -752,8 +825,13 @@ class FaissHnswIterator : public IndexIterator {
     FaissHnswIterator(const std::shared_ptr<faiss::Index>& index_in,
                       const std::shared_ptr<std::vector<uint32_t>>& labels_in, std::unique_ptr<float[]>&& query_in,
                       const BitsetView& bitset_in, const int32_t ef_in, bool larger_is_closer,
-                      const float refine_ratio = 0.5f, bool use_knowhere_search_pool = true)
-        : IndexIterator(larger_is_closer, use_knowhere_search_pool, refine_ratio), index{index_in}, labels{labels_in} {
+                      const float refine_ratio = 0.5f, const std::vector<uint32_t>& label_to_internal_offset_in = {},
+                      const uint32_t mv_base_offset_in = 0, bool use_knowhere_search_pool = true)
+        : IndexIterator(larger_is_closer, use_knowhere_search_pool, refine_ratio),
+          index{index_in},
+          labels{labels_in},
+          label_to_internal_offset(label_to_internal_offset_in),
+          mv_base_offset(mv_base_offset_in) {
         workspace.accumulated_alpha =
             (bitset_in.count() >= (index->ntotal * HnswSearchThresholds::kHnswSearchKnnBFFilterThreshold))
                 ? std::numeric_limits<float>::max()
@@ -978,14 +1056,9 @@ class FaissHnswIterator : public IndexIterator {
             filter_type sel;
 
             next_batch(batch_handler, sel);
-        } else if (labels == nullptr) {
+        } else {
             using filter_type = knowhere::BitsetViewIDSelector;
             filter_type sel(workspace.bitset);
-
-            next_batch(batch_handler, sel);
-        } else {
-            using filter_type = knowhere::BitsetViewWithMappingIDSelector;
-            filter_type sel(workspace.bitset, labels->data());
 
             next_batch(batch_handler, sel);
         }
@@ -993,13 +1066,24 @@ class FaissHnswIterator : public IndexIterator {
 
     float
     raw_distance(int64_t id) override {
-        const float refined_distance = workspace.qdis_refine->operator()(id);
-        return refined_distance;
+        if (label_to_internal_offset.empty()) {
+            return workspace.qdis_refine->operator()(id);
+        }
+        // todo: Currently, next-batch returns quant results that have already been mapped to labels (external_id),
+        // but refine requires the internal offset within the mv-index, so we need to map them back.
+        // This reverse mapping is actually quite wasteful.
+        // The best solution is to detect if need refine in next-batch, and directly return the internal offset of the
+        // mv-index. After refine computation, convert it back to the label (external_id).
+        // This involves changing the iterator interface in the base class in index_node.h, which will take some time.
+        auto mv_internal_offset = label_to_internal_offset[id] - mv_base_offset;
+        return workspace.qdis_refine->operator()(mv_internal_offset);
     }
 
  private:
     std::shared_ptr<faiss::Index> index;
     std::shared_ptr<std::vector<uint32_t>> labels;
+    const std::vector<uint32_t>& label_to_internal_offset;  // internal_offset = label_to_internal_offset[label_id];
+    const uint32_t mv_base_offset;                          // mv_internal_offset = internal_offset - mv_base_offset;
 
     FaissHnswIteratorWorkspace workspace;
 };
@@ -1023,7 +1107,7 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
     }
 
     expected<DataSetPtr>
-    GetVectorByIds(const DataSetPtr dataset) const override {
+    GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const override {
         if (indexes.empty()) {
             return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
         }
@@ -1072,6 +1156,9 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
         };
 
         try {
+            // limit the parallel of reconstruction
+            ThreadPool::ScopedSearchOmpSetter setter(1);
+
             if (data_format == DataFormatEnum::fp32) {
                 // perform a direct reconstruction for fp32 data
                 auto data = std::make_unique<float[]>(dim * rows);
@@ -1135,6 +1222,24 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
                     }
                 }
                 return GenResultDataSet(rows, dim, std::move(data));
+            } else if (data_format == DataFormatEnum::bin1) {
+                auto uint8_dim = (dim + 7) / 8;
+                auto data = std::make_unique<knowhere::bin1[]>(uint8_dim * rows);
+                // faiss produces fp32 data format, we need some other format.
+                // Let's create a temporary fp32 buffer for this.
+                auto tmp = std::make_unique<float[]>(uint8_dim);
+                for (int64_t i = 0; i < rows; i++) {
+                    const int64_t id = ids[i];
+                    assert(id >= 0 && id < Count());
+                    if (!get_vector(id, tmp.get())) {
+                        return expected<DataSetPtr>::Err(Status::invalid_index_error,
+                                                         "index inner error, cannot proceed with GetVectorByIds");
+                    }
+                    if (!convert_rows_from_fp32(tmp.get(), data.get(), data_format, i, 1, dim)) {
+                        return expected<DataSetPtr>::Err(Status::invalid_args, "Unsupported data format");
+                    }
+                }
+                return GenResultDataSet(rows, dim, std::move(data));
             } else {
                 return expected<DataSetPtr>::Err(Status::invalid_args, "Unsupported data format");
             }
@@ -1145,7 +1250,8 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
     }
 
     expected<DataSetPtr>
-    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset_,
+           milvus::OpContext* op_context) const override {
         if (this->indexes.empty()) {
             return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
         }
@@ -1164,10 +1270,40 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
 
         const auto hnsw_cfg = static_cast<const FaissHnswConfig&>(*cfg);
         const auto k = hnsw_cfg.k.value();
-        auto index_id = getIndexToSearchByScalarInfo(hnsw_cfg, bitset);
+
+        BitsetView bitset(bitset_);
+        if (!internal_offset_to_most_external_id.empty()) {
+            if (emb_list_offset_ != nullptr) {
+                // if emb list, manually calculate the number of filtered out ids
+                size_t num_filtered_out_ids = 0;
+                for (size_t i = 0; i < bitset.size(); i++) {
+                    if (bitset.test(i)) {
+                        num_filtered_out_ids += emb_list_offset_->offset[i + 1] - emb_list_offset_->offset[i];
+                    }
+                }
+                bitset.set_out_ids(internal_offset_to_most_external_id.data(),
+                                   internal_offset_to_most_external_id.size(), num_filtered_out_ids);
+            } else {
+                bitset.set_out_ids(internal_offset_to_most_external_id.data(),
+                                   internal_offset_to_most_external_id.size());
+            }
+        }
+        auto index_id = getIndexToSearchByScalarInfo(bitset);
         if (index_id < 0) {
             return expected<DataSetPtr>::Err(Status::invalid_args, "partition key value not correctly set");
         }
+        if (indexes.size() > 1) {
+            // calculate more accurate filter statistics for the single mv-index.
+            size_t num_mv_ids = labels[index_id].get()->size();
+            size_t num_mv_filtered_out_ids = num_mv_ids - (bitset.size() - bitset.count());
+            if (!bitset.has_out_ids()) {
+                bitset.set_out_ids(labels[index_id].get()->data(), num_mv_ids, num_mv_filtered_out_ids);
+            } else {
+                bitset.set_out_ids(internal_offset_to_most_external_id.data(), num_mv_ids, num_mv_filtered_out_ids);
+                bitset.set_id_offset(index_rows_sum[index_id]);
+            }
+        }
+
         feder::hnsw::FederResultUniq feder_result;
         if (hnsw_cfg.trace_visit.value()) {
             if (rows != 1) {
@@ -1223,16 +1359,7 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
 
         // set up a selector
         BitsetViewIDSelector bw_idselector(bitset);
-        BitsetViewWithMappingIDSelector bw_mapping_idselector(
-            bitset, labels.empty() ? nullptr : labels[index_id].get()->data());
-        faiss::IDSelector* id_selector = nullptr;
-        if (!bitset.empty()) {
-            if (labels.empty()) {
-                id_selector = &bw_idselector;
-            } else {
-                id_selector = &bw_mapping_idselector;
-            }
-        }
+        faiss::IDSelector* id_selector = &bw_idselector;
         hnsw_search_params.sel = id_selector;
 
         // run
@@ -1330,8 +1457,111 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
         return res;
     }
 
+    std::optional<size_t>
+    GetQueryCodeSize(const DataSetPtr dataset) const override {
+        auto dim = dataset->GetDim();
+        switch (data_format) {
+            case DataFormatEnum::fp32:
+                return dim * 4;
+            case DataFormatEnum::fp16:
+            case DataFormatEnum::bf16:
+                return dim * 2;
+            case DataFormatEnum::int8:
+                return dim;
+            case DataFormatEnum::bin1:
+                return (dim + 7) / 8;
+            default:
+                LOG_KNOWHERE_ERROR_ << "Unsupported data format";
+                return std::nullopt;
+        }
+    }
+
     expected<DataSetPtr>
-    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    CalcDistByIDs(const DataSetPtr dataset, const BitsetView& bitset_, const int64_t* labels, const size_t labels_len,
+                  milvus::OpContext* op_context) const override {
+        if (this->indexes.empty()) {
+            return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
+        }
+        for (const auto& index : indexes) {
+            if (index == nullptr) {
+                return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
+            }
+            if (!index->is_trained) {
+                return expected<DataSetPtr>::Err(Status::index_not_trained, "index not trained");
+            }
+        }
+        const auto dim = dataset->GetDim();
+        const auto rows = dataset->GetRows();
+        const float* data = (const float*)dataset->GetTensor();
+        auto distances = std::make_unique<float[]>(rows * labels_len);
+
+        BitsetView bitset(bitset_);
+        if (!internal_offset_to_most_external_id.empty()) {
+            // Note: We do not need to calculate the actual number of filtered ids here;
+            // we only need the bitset to determine the index_id.
+            int32_t num_filtered_out_ids = 0;
+            bitset.set_out_ids(internal_offset_to_most_external_id.data(), internal_offset_to_most_external_id.size(),
+                               num_filtered_out_ids);
+        }
+        auto index_id = getIndexToSearchByScalarInfo(bitset);
+        if (index_id < 0) {
+            return expected<DataSetPtr>::Err(Status::invalid_args, "partition key value not correctly set");
+        }
+
+        try {
+            std::vector<folly::Future<folly::Unit>> futs;
+            futs.reserve(rows);
+            for (auto i = 0; i < rows; i++) {
+                futs.emplace_back(search_pool->push([&, idx = i, index_id = index_id]() {
+                    // set up a distance computer
+                    std::unique_ptr<faiss::DistanceComputer> dist_computer;
+                    const faiss::IndexRefine* index_refine =
+                        dynamic_cast<const faiss::IndexRefine*>(indexes[index_id].get());
+                    if (index_refine != nullptr) {
+                        dist_computer.reset(index_refine->refine_index->get_distance_computer());
+                    } else {
+                        dist_computer.reset(indexes[index_id]->get_distance_computer());
+                    }
+
+                    // set up a query
+                    const float* cur_query = nullptr;
+                    std::vector<float> cur_query_tmp(dim);
+                    if (data_format == DataFormatEnum::fp32) {
+                        cur_query = (const float*)data + idx * dim;
+                    } else {
+                        convert_rows_to_fp32(data, cur_query_tmp.data(), data_format, idx, 1, dim);
+                        cur_query = cur_query_tmp.data();
+                    }
+
+                    dist_computer->set_query(cur_query);
+                    for (auto j = 0; j < labels_len; j++) {
+                        auto id = labels[j];
+                        if (indexes.size() > 1) {
+                            id = label_to_internal_offset[labels[j]] - index_rows_sum[index_id];
+                        }
+                        distances[idx * labels_len + j] = (*dist_computer)(id);
+                    }
+                }));
+            }
+            // wait for the completion
+            WaitAllSuccess(futs);
+        } catch (const std::exception& e) {
+            LOG_KNOWHERE_WARNING_ << "faiss inner error: " << e.what();
+            return expected<DataSetPtr>::Err(Status::faiss_inner_error, e.what());
+        }
+
+        // ids is not used in this context, so we can directly initialize it as an empty unique_ptr
+        std::unique_ptr<faiss::idx_t[]> ids = nullptr;
+        return GenResultDataSet(rows, labels_len, std::move(ids), std::move(distances));
+    };
+
+    expected<DataSetPtr>
+    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset_,
+                milvus::OpContext* op_context) const override {
+        // if support ann_iterator, use iterator-based range_search (IndexNode::RangeSearch)
+        if (is_ann_iterator_supported()) {
+            return IndexNode::RangeSearch(dataset, std::move(cfg), bitset_, op_context);
+        }
         if (this->indexes.empty()) {
             return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
         }
@@ -1349,9 +1579,23 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
         const auto* data = dataset->GetTensor();
 
         const auto hnsw_cfg = static_cast<const FaissHnswConfig&>(*cfg);
-        auto index_id = getIndexToSearchByScalarInfo(hnsw_cfg, bitset);
+        BitsetView bitset(bitset_);
+        if (!internal_offset_to_most_external_id.empty()) {
+            bitset.set_out_ids(internal_offset_to_most_external_id.data(), internal_offset_to_most_external_id.size());
+        }
+        auto index_id = getIndexToSearchByScalarInfo(bitset);
         if (index_id < 0) {
             return expected<DataSetPtr>::Err(Status::invalid_args, "partition key value not correctly set");
+        }
+        if (indexes.size() > 1) {
+            size_t num_mv_ids = labels[index_id].get()->size();
+            size_t num_mv_filtered_out_ids = num_mv_ids - (bitset.size() - bitset.count());
+            if (!bitset.has_out_ids()) {
+                bitset.set_out_ids(labels[index_id].get()->data(), num_mv_ids, num_mv_filtered_out_ids);
+            } else {
+                bitset.set_out_ids(internal_offset_to_most_external_id.data(), num_mv_ids, num_mv_filtered_out_ids);
+                bitset.set_id_offset(index_rows_sum[index_id]);
+            }
         }
 
         const bool is_similarity_metric = faiss::is_similarity_metric(indexes[index_id]->metric_type);
@@ -1403,16 +1647,7 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
 
         // set up a selector
         BitsetViewIDSelector bw_idselector(bitset);
-        BitsetViewWithMappingIDSelector bw_mapping_idselector(
-            bitset, labels.empty() ? nullptr : labels[index_id].get()->data());
-        faiss::IDSelector* id_selector = nullptr;
-        if (!bitset.empty()) {
-            if (labels.empty()) {
-                id_selector = &bw_idselector;
-            } else {
-                id_selector = &bw_mapping_idselector;
-            }
-        }
+        faiss::IDSelector* id_selector = &bw_idselector;
         hnsw_search_params.sel = id_selector;
 
         ////////////////////////////////////////////////////////////////
@@ -1511,7 +1746,7 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
 
         const std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>& scalar_info_map =
             dataset->Get<std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>>(meta::SCALAR_INFO);
-        if (scalar_info_map.empty()) {
+        if (scalar_info_map.empty() || tmp_combined_scalar_ids.size() <= 1) {
             try {
                 LOG_KNOWHERE_INFO_ << "Adding " << rows << " rows to HNSW Index";
 
@@ -1641,17 +1876,25 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
     }
 
  public:
-    //
+    bool
+    is_ann_iterator_supported() const {
+        if (data_format != DataFormatEnum::fp32 && data_format != DataFormatEnum::fp16 &&
+            data_format != DataFormatEnum::bf16 && data_format != DataFormatEnum::int8 &&
+            data_format != DataFormatEnum::bin1) {
+            return false;
+        }
+        return true;
+    }
+
     expected<std::vector<IndexNode::IteratorPtr>>
-    AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
-                bool use_knowhere_search_pool) const override {
+    AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset_,
+                bool use_knowhere_search_pool, milvus::OpContext* op_context) const override {
         if (isIndexEmpty()) {
             LOG_KNOWHERE_ERROR_ << "creating iterator on empty index";
             return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::empty_index, "index not loaded");
         }
 
-        if (data_format != DataFormatEnum::fp32 && data_format != DataFormatEnum::fp16 &&
-            data_format != DataFormatEnum::bf16) {
+        if (!is_ann_iterator_supported()) {
             LOG_KNOWHERE_ERROR_ << "Unsupported data format";
             return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::invalid_args, "unsupported data format");
         }
@@ -1664,10 +1907,24 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
         auto vec = std::vector<IndexNode::IteratorPtr>(n_queries, nullptr);
 
         const FaissHnswConfig& hnsw_cfg = static_cast<const FaissHnswConfig&>(*cfg);
-        int index_id = getIndexToSearchByScalarInfo(hnsw_cfg, bitset);
+        BitsetView bitset(bitset_);
+        if (!internal_offset_to_most_external_id.empty()) {
+            bitset.set_out_ids(internal_offset_to_most_external_id.data(), internal_offset_to_most_external_id.size());
+        }
+        int index_id = getIndexToSearchByScalarInfo(bitset);
         if (index_id < 0) {
             return expected<std::vector<IndexNode::IteratorPtr>>::Err(Status::invalid_args,
                                                                       "partition key value not correctly set");
+        }
+        if (indexes.size() > 1) {
+            size_t num_mv_ids = labels[index_id].get()->size();
+            size_t num_mv_filtered_out_ids = num_mv_ids - (bitset.size() - bitset.count());
+            if (!bitset.has_out_ids()) {
+                bitset.set_out_ids(labels[index_id].get()->data(), num_mv_ids, num_mv_filtered_out_ids);
+            } else {
+                bitset.set_out_ids(internal_offset_to_most_external_id.data(), num_mv_ids, num_mv_filtered_out_ids);
+                bitset.set_id_offset(index_rows_sum[index_id]);
+            }
         }
         const bool is_cosine = IsMetricType(hnsw_cfg.metric_type.value(), knowhere::metric::COSINE);
         const bool larger_is_closer = (IsMetricType(hnsw_cfg.metric_type.value(), knowhere::metric::IP) || is_cosine);
@@ -1686,6 +1943,7 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
                     case DataFormatEnum::fp16:
                     case DataFormatEnum::bf16:
                     case DataFormatEnum::int8:
+                    case DataFormatEnum::bin1:
                         convert_rows_to_fp32(data, cur_query.get(), data_format, i, 1, dim);
                         break;
                     default:
@@ -1702,9 +1960,13 @@ class BaseFaissRegularIndexHNSWNode : public BaseFaissRegularIndexNode {
                 // create an iterator and initialize it
                 //   refine is not needed for flat
                 //   hnsw_cfg.iterator_refine_ratio.value_or(0.5f)
+
+                uint32_t mv_base_offset = index_rows_sum.size() > index_id ? index_rows_sum[index_id] : 0;
+
                 auto it = std::make_shared<FaissHnswIterator>(
                     indexes[index_id], labels.empty() ? nullptr : labels[index_id], std::move(cur_query), bitset, ef,
-                    larger_is_closer, iterator_refine_ratio, use_knowhere_search_pool);
+                    larger_is_closer, iterator_refine_ratio, label_to_internal_offset, mv_base_offset,
+                    use_knowhere_search_pool);
                 // store
                 vec[i] = it;
             }
@@ -1759,42 +2021,55 @@ class BaseFaissRegularIndexHNSWFlatNode : public BaseFaissRegularIndexHNSWNode {
 
         // create an index
         const bool is_cosine = IsMetricType(hnsw_cfg.metric_type.value(), metric::COSINE);
+        const bool is_binary = data_format == DataFormatEnum::bin1;
 
         std::unique_ptr<faiss::IndexHNSW> hnsw_index;
         auto train_index = [&](const float* data, const int i, const int64_t rows) {
-            if (is_cosine) {
-                if (data_format == DataFormatEnum::fp32) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWFlatCosine>(dim, hnsw_cfg.M.value());
-                } else if (data_format == DataFormatEnum::fp16) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWSQCosine>(dim, faiss::ScalarQuantizer::QT_fp16,
-                                                                            hnsw_cfg.M.value());
-                } else if (data_format == DataFormatEnum::bf16) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWSQCosine>(dim, faiss::ScalarQuantizer::QT_bf16,
-                                                                            hnsw_cfg.M.value());
-                } else if (data_format == DataFormatEnum::int8) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWSQCosine>(
-                        dim, faiss::ScalarQuantizer::QT_8bit_direct_signed, hnsw_cfg.M.value());
+            if (is_binary) {
+                if (metric.value() == faiss::MetricType::METRIC_Hamming ||
+                    metric.value() == faiss::MetricType::METRIC_Jaccard) {
+                    hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(dim, faiss::ScalarQuantizer::QT_1bit_direct,
+                                                                      hnsw_cfg.M.value(), metric.value());
                 } else {
-                    LOG_KNOWHERE_ERROR_ << "Unsupported metric type: " << hnsw_cfg.metric_type.value();
+                    LOG_KNOWHERE_ERROR_ << "Unsupported metric for binary data: " << hnsw_cfg.metric_type.value();
                     return Status::invalid_metric_type;
                 }
             } else {
-                if (data_format == DataFormatEnum::fp32) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWFlat>(dim, hnsw_cfg.M.value(), metric.value());
-                } else if (data_format == DataFormatEnum::fp16) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(dim, faiss::ScalarQuantizer::QT_fp16,
-                                                                      hnsw_cfg.M.value(), metric.value());
-                } else if (data_format == DataFormatEnum::bf16) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(dim, faiss::ScalarQuantizer::QT_bf16,
-                                                                      hnsw_cfg.M.value(), metric.value());
-                } else if (data_format == DataFormatEnum::int8) {
-                    hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(
-                        dim, faiss::ScalarQuantizer::QT_8bit_direct_signed, hnsw_cfg.M.value(), metric.value());
+                if (is_cosine) {
+                    if (data_format == DataFormatEnum::fp32) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWFlatCosine>(dim, hnsw_cfg.M.value());
+                    } else if (data_format == DataFormatEnum::fp16) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWSQCosine>(dim, faiss::ScalarQuantizer::QT_fp16,
+                                                                                hnsw_cfg.M.value());
+                    } else if (data_format == DataFormatEnum::bf16) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWSQCosine>(dim, faiss::ScalarQuantizer::QT_bf16,
+                                                                                hnsw_cfg.M.value());
+                    } else if (data_format == DataFormatEnum::int8) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWSQCosine>(
+                            dim, faiss::ScalarQuantizer::QT_8bit_direct_signed, hnsw_cfg.M.value());
+                    } else {
+                        LOG_KNOWHERE_ERROR_ << "Unsupported metric type: " << hnsw_cfg.metric_type.value();
+                        return Status::invalid_metric_type;
+                    }
                 } else {
-                    LOG_KNOWHERE_ERROR_ << "Unsupported metric type: " << hnsw_cfg.metric_type.value();
-                    return Status::invalid_metric_type;
+                    if (data_format == DataFormatEnum::fp32) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWFlat>(dim, hnsw_cfg.M.value(), metric.value());
+                    } else if (data_format == DataFormatEnum::fp16) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(dim, faiss::ScalarQuantizer::QT_fp16,
+                                                                          hnsw_cfg.M.value(), metric.value());
+                    } else if (data_format == DataFormatEnum::bf16) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(dim, faiss::ScalarQuantizer::QT_bf16,
+                                                                          hnsw_cfg.M.value(), metric.value());
+                    } else if (data_format == DataFormatEnum::int8) {
+                        hnsw_index = std::make_unique<faiss::IndexHNSWSQ>(
+                            dim, faiss::ScalarQuantizer::QT_8bit_direct_signed, hnsw_cfg.M.value(), metric.value());
+                    } else {
+                        LOG_KNOWHERE_ERROR_ << "Unsupported metric type: " << hnsw_cfg.metric_type.value();
+                        return Status::invalid_metric_type;
+                    }
                 }
             }
+
             hnsw_index->hnsw.efConstruction = hnsw_cfg.efConstruction.value();
             // train
             LOG_KNOWHERE_INFO_ << "Training HNSW Index";
@@ -1971,41 +2246,81 @@ class HNSWIndexNodeWithFallback : public IndexNode {
     }
 
     expected<DataSetPtr>
-    GetVectorByIds(const DataSetPtr dataset) const override {
+    GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const override {
         if (use_base_index) {
-            return base_index->GetVectorByIds(dataset);
+            return base_index->GetVectorByIds(dataset, op_context);
         } else {
-            return fallback_search_index->GetVectorByIds(dataset);
+            return fallback_search_index->GetVectorByIds(dataset, op_context);
         }
     }
 
     expected<DataSetPtr>
-    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
+           milvus::OpContext* op_context) const override {
         if (use_base_index) {
-            return base_index->Search(dataset, std::move(cfg), bitset);
+            return base_index->Search(dataset, std::move(cfg), bitset, op_context);
         } else {
-            return fallback_search_index->Search(dataset, std::move(cfg), bitset);
+            return fallback_search_index->Search(dataset, std::move(cfg), bitset, op_context);
         }
     }
 
     expected<DataSetPtr>
-    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
+                milvus::OpContext* op_context) const override {
         if (use_base_index) {
-            return base_index->RangeSearch(dataset, std::move(cfg), bitset);
+            return base_index->RangeSearch(dataset, std::move(cfg), bitset, op_context);
         } else {
-            return fallback_search_index->RangeSearch(dataset, std::move(cfg), bitset);
+            return fallback_search_index->RangeSearch(dataset, std::move(cfg), bitset, op_context);
         }
     }
 
     expected<std::vector<IndexNode::IteratorPtr>>
     AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
-                bool use_knowhere_search_pool) const override {
+                bool use_knowhere_search_pool, milvus::OpContext* op_context) const override {
         if (use_base_index) {
-            return base_index->AnnIterator(dataset, std::move(cfg), bitset, use_knowhere_search_pool);
+            return base_index->AnnIterator(dataset, std::move(cfg), bitset, use_knowhere_search_pool, op_context);
         } else {
-            return fallback_search_index->AnnIterator(dataset, std::move(cfg), bitset, use_knowhere_search_pool);
+            return fallback_search_index->AnnIterator(dataset, std::move(cfg), bitset, use_knowhere_search_pool,
+                                                      op_context);
         }
     }
+
+    std::shared_ptr<std::vector<uint32_t>>
+    GetInternalIdToExternalIdMap() const override {
+        if (use_base_index) {
+            return base_index->GetInternalIdToExternalIdMap();
+        } else {
+            return fallback_search_index->GetInternalIdToExternalIdMap();
+        }
+    }
+
+    Status
+    SetInternalIdToMostExternalIdMap(std::vector<uint32_t>&& map) override {
+        if (use_base_index) {
+            return base_index->SetInternalIdToMostExternalIdMap(std::move(map));
+        } else {
+            return fallback_search_index->SetInternalIdToMostExternalIdMap(std::move(map));
+        }
+    }
+
+    std::optional<size_t>
+    GetQueryCodeSize(const DataSetPtr dataset) const override {
+        if (use_base_index) {
+            return base_index->GetQueryCodeSize(dataset);
+        } else {
+            return fallback_search_index->GetQueryCodeSize(dataset);
+        }
+    }
+
+    expected<DataSetPtr>
+    CalcDistByIDs(const DataSetPtr dataset, const BitsetView& bitset, const int64_t* labels, const size_t labels_len,
+                  milvus::OpContext* op_context) const override {
+        if (use_base_index) {
+            return base_index->CalcDistByIDs(dataset, bitset, labels, labels_len, op_context);
+        } else {
+            return fallback_search_index->CalcDistByIDs(dataset, bitset, labels, labels_len, op_context);
+        }
+    };
 
  protected:
     bool use_base_index = true;
@@ -2742,25 +3057,36 @@ class BaseFaissRegularIndexHNSWPRQNodeTemplate : public BaseFaissRegularIndexHNS
 #ifdef KNOWHERE_WITH_CARDINAL
 KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_DEPRECATED,
                                                 BaseFaissRegularIndexHNSWFlatNodeTemplateWithSearchFallback,
-                                                knowhere::feature::MMAP | knowhere::feature::MV)
+                                                knowhere::feature::MMAP | knowhere::feature::MV |
+                                                    knowhere::feature::EMB_LIST)
+KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW_DEPRECATED, BaseFaissRegularIndexHNSWFlatNodeTemplate,
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
+KNOWHERE_SIMPLE_REGISTER_DENSE_BIN_GLOBAL(HNSW_DEPRECATED, BaseFaissRegularIndexHNSWFlatNodeTemplate,
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
 #else
 KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW, BaseFaissRegularIndexHNSWFlatNodeTemplateWithSearchFallback,
-                                                knowhere::feature::MMAP | knowhere::feature::MV)
+                                                knowhere::feature::MMAP | knowhere::feature::MV |
+                                                    knowhere::feature::EMB_LIST)
 KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW, BaseFaissRegularIndexHNSWFlatNodeTemplate,
-                                          knowhere::feature::MMAP | knowhere::feature::MV)
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
+KNOWHERE_SIMPLE_REGISTER_DENSE_BIN_GLOBAL(HNSW, BaseFaissRegularIndexHNSWFlatNodeTemplate,
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
 #endif
 
 KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_SQ, BaseFaissRegularIndexHNSWSQNodeTemplate,
-                                                knowhere::feature::MMAP | knowhere::feature::MV)
+                                                knowhere::feature::MMAP | knowhere::feature::MV |
+                                                    knowhere::feature::EMB_LIST)
 KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW_SQ, BaseFaissRegularIndexHNSWSQNodeTemplate,
-                                          knowhere::feature::MMAP | knowhere::feature::MV)
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
 KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_PQ, BaseFaissRegularIndexHNSWPQNodeTemplate,
-                                                knowhere::feature::MMAP | knowhere::feature::MV)
+                                                knowhere::feature::MMAP | knowhere::feature::MV |
+                                                    knowhere::feature::EMB_LIST)
 KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW_PQ, BaseFaissRegularIndexHNSWPQNodeTemplate,
-                                          knowhere::feature::MMAP | knowhere::feature::MV)
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
 KNOWHERE_SIMPLE_REGISTER_DENSE_FLOAT_ALL_GLOBAL(HNSW_PRQ, BaseFaissRegularIndexHNSWPRQNodeTemplate,
-                                                knowhere::feature::MMAP | knowhere::feature::MV)
+                                                knowhere::feature::MMAP | knowhere::feature::MV |
+                                                    knowhere::feature::EMB_LIST)
 KNOWHERE_SIMPLE_REGISTER_DENSE_INT_GLOBAL(HNSW_PRQ, BaseFaissRegularIndexHNSWPRQNodeTemplate,
-                                          knowhere::feature::MMAP | knowhere::feature::MV)
+                                          knowhere::feature::MMAP | knowhere::feature::MV | knowhere::feature::EMB_LIST)
 
 }  // namespace knowhere

@@ -40,6 +40,10 @@ knowhere_option(WITH_PROFILER "Build with profiler" OFF)
 knowhere_option(WITH_FAISS_TESTS "Build with Faiss unit tests" OFF)
 knowhere_option(WITH_LIGHT "Build with light weight version" OFF)
 knowhere_option(WITH_VDPU "Build with vdpu" ON)
+knowhere_option(WITH_COMPILE_PRUNE "Enable compile prune" ON)
+
+set(KNOWHERE_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+set(KNOWHERE_THRID_ROOT ${KNOWHERE_ROOT}/thirdparty)
 
 # cardinal is an enterprise vector search engine and can only be enabled for
 # cloud environment
@@ -72,6 +76,12 @@ if(WITH_CCACHE)
     # let ccache preserve C++ comments, because some of them may be meaningful
     # to the compiler
     set(ENV{CCACHE_COMMENTS} "1")
+
+    # Set ccache environment variables
+    set(ENV{CCACHE_DIR} "$ENV{HOME}/.ccache")
+    set(ENV{CCACHE_MAXSIZE} "2G")
+    set(ENV{CCACHE_COMPRESS} "1")
+    set(ENV(CCACHE_COMPRESSLEVEL) "5")
   endif()
 endif()
 
@@ -82,11 +92,6 @@ add_definitions(-DNOT_COMPILE_FOR_SWIG)
 if(WITH_LIGHT)
   add_definitions(-DKNOWHERE_WITH_LIGHT)
 endif()
-
-include(cmake/utils/platform_check.cmake)
-include(cmake/utils/compile_flags.cmake)
-include(cmake/libs/libfaiss.cmake)
-include(cmake/libs/libhnsw.cmake)
 
 include_directories(thirdparty/faiss)
 
@@ -101,9 +106,11 @@ include_directories(${folly_INCLUDE_DIRS})
 find_package(nlohmann_json REQUIRED)
 find_package(glog REQUIRED)
 find_package(prometheus-cpp REQUIRED)
-if(NOT WITH_CUVS)
-  find_package(fmt REQUIRED)
-endif()
+find_package(fmt REQUIRED)
+find_package(xxHash REQUIRED)
+include_directories(${xxHash_INCLUDE_DIRS})
+find_package(simde REQUIRED)
+
 if(NOT WITH_LIGHT)
   find_package(opentelemetry-cpp REQUIRED)
 endif()
@@ -117,6 +124,12 @@ if(OPENMP_FOUND)
   set(CMAKE_EXE_LINKER_FLAGS
       "${CMAKE_EXE_LINKER_FLAGS} ${OpenMP_EXE_LINKER_FLAGS}")
 endif()
+
+include(cmake/utils/platform_check.cmake)
+include(cmake/utils/compile_flags.cmake)
+include(cmake/libs/libmilvus-common.cmake)
+include(cmake/libs/libhnsw.cmake)
+include(cmake/libs/libfaiss.cmake)
 
 if(WITH_COVERAGE)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-arcs -ftest-coverage")
@@ -153,10 +166,14 @@ if(WITH_LIGHT)
 endif()
 
 set(KNOWHERE_LINKER_LIBS "")
+set(CARDINAL_LIBS "")
 
 if(WITH_CARDINAL)
   add_definitions(-DKNOWHERE_WITH_CARDINAL)
-  include(cmake/libs/libcardinal.cmake)
+  add_subdirectory(cmake/libs/cardinal/v1)
+  list(APPEND CARDINAL_LIBS cardinalv1)
+  add_subdirectory(cmake/libs/cardinal/v2)
+  list(APPEND CARDINAL_LIBS cardinalv2)
 endif()
 
 if(WITH_DISKANN)
@@ -194,17 +211,8 @@ list(APPEND KNOWHERE_LINKER_LIBS nlohmann_json::nlohmann_json)
 list(APPEND KNOWHERE_LINKER_LIBS prometheus-cpp::core prometheus-cpp::push)
 list(APPEND KNOWHERE_LINKER_LIBS fmt::fmt-header-only)
 list(APPEND KNOWHERE_LINKER_LIBS Folly::folly)
-if(NOT WITH_LIGHT)
-  list(APPEND KNOWHERE_LINKER_LIBS opentelemetry-cpp::opentelemetry_trace)
-  list(APPEND KNOWHERE_LINKER_LIBS
-       opentelemetry-cpp::opentelemetry_exporter_ostream_span)
-  list(APPEND KNOWHERE_LINKER_LIBS
-       opentelemetry-cpp::opentelemetry_exporter_jaeger_trace)
-  list(APPEND KNOWHERE_LINKER_LIBS
-       opentelemetry-cpp::opentelemetry_exporter_otlp_grpc)
-  list(APPEND KNOWHERE_LINKER_LIBS
-       opentelemetry-cpp::opentelemetry_exporter_otlp_http)
-endif()
+list(APPEND KNOWHERE_LINKER_LIBS milvus-common)
+list(APPEND KNOWHERE_LINKER_LIBS simde::simde)
 
 add_library(knowhere SHARED ${KNOWHERE_SRCS})
 add_dependencies(knowhere ${KNOWHERE_LINKER_LIBS})
@@ -213,19 +221,22 @@ if(WITH_CUVS)
     APPEND
     KNOWHERE_LINKER_LIBS
     raft::raft
-    raft::raft_logger
-    raft::raft_logger_impl
-    rmm::rmm_logger
-    rmm::rmm_logger_impl
     cuvs::cuvs
     CUDA::cublas
     CUDA::cusparse
     CUDA::cusolver)
 endif()
+
 target_link_libraries(knowhere PUBLIC ${KNOWHERE_LINKER_LIBS})
+
+if (WITH_CARDINAL)
+  target_link_libraries(knowhere PRIVATE "-Wl,--no-as-needed" ${CARDINAL_LIBS} "-Wl,--as-needed")
+endif()
+
 target_include_directories(knowhere PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 if(WITH_UT)
+  find_package(Catch2 REQUIRED)
   add_subdirectory(tests/ut)
 endif()
 

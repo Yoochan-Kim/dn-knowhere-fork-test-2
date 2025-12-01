@@ -18,14 +18,15 @@
 #include "io/file_io.h"
 #include "io/memory_io.h"
 #include "knowhere/comp/index_param.h"
-#include "knowhere/comp/thread_pool.h"
 #include "knowhere/config.h"
 #include "knowhere/dataset.h"
 #include "knowhere/expected.h"
 #include "knowhere/index/index_factory.h"
 #include "knowhere/index/index_node.h"
 #include "knowhere/log.h"
+#include "knowhere/operands.h"
 #include "knowhere/sparse_utils.h"
+#include "knowhere/thread_pool.h"
 #include "knowhere/utils.h"
 
 namespace knowhere {
@@ -37,11 +38,14 @@ namespace knowhere {
 // Thread safety: not thread safe.
 template <typename T, bool use_wand>
 class SparseInvertedIndexNode : public IndexNode {
-    static_assert(std::is_same_v<T, fp32>, "SparseInvertedIndexNode only support float");
+    static_assert(std::is_same_v<T, knowhere::sparse_u32_f32>, "SparseInvertedIndexNode only support sparse_u32_f32");
+    using value_type = typename T::ValueType;
 
  public:
-    explicit SparseInvertedIndexNode(const int32_t& /*version*/, const Object& /*object*/)
-        : search_pool_(ThreadPool::GetGlobalSearchThreadPool()), build_pool_(ThreadPool::GetGlobalBuildThreadPool()) {
+    explicit SparseInvertedIndexNode(const int32_t& version, const Object& /*object*/)
+        : search_pool_(ThreadPool::GetGlobalSearchThreadPool()),
+          build_pool_(ThreadPool::GetGlobalBuildThreadPool()),
+          index_version_(version) {
     }
 
     ~SparseInvertedIndexNode() override {
@@ -61,7 +65,7 @@ class SparseInvertedIndexNode : public IndexNode {
             return index_or.error();
         }
         auto index = index_or.value();
-        index->Train(static_cast<const sparse::SparseRow<T>*>(dataset->GetTensor()), dataset->GetRows());
+        index->Train(static_cast<const sparse::SparseRow<value_type>*>(dataset->GetTensor()), dataset->GetRows());
         if (index_ != nullptr) {
             LOG_KNOWHERE_WARNING_ << Type() << " has already been created, deleting old";
             DeleteExistingIndex();
@@ -77,12 +81,13 @@ class SparseInvertedIndexNode : public IndexNode {
             return Status::empty_index;
         }
         auto build_pool_wrapper = std::make_shared<ThreadPoolWrapper>(build_pool_, use_knowhere_build_pool);
-        auto tryObj = build_pool_wrapper
-                          ->push([&] {
-                              return index_->Add(static_cast<const sparse::SparseRow<T>*>(dataset->GetTensor()),
-                                                 dataset->GetRows(), dataset->GetDim());
-                          })
-                          .getTry();
+        auto tryObj =
+            build_pool_wrapper
+                ->push([&] {
+                    return index_->Add(static_cast<const sparse::SparseRow<value_type>*>(dataset->GetTensor()),
+                                       dataset->GetRows(), dataset->GetDim());
+                })
+                .getTry();
         if (!tryObj.hasValue()) {
             LOG_KNOWHERE_WARNING_ << "failed to add data to index " << Type() << ": " << tryObj.exception().what();
             return Status::sparse_inner_error;
@@ -91,7 +96,8 @@ class SparseInvertedIndexNode : public IndexNode {
     }
 
     [[nodiscard]] expected<DataSetPtr>
-    Search(const DataSetPtr dataset, std::unique_ptr<Config> config, const BitsetView& bitset) const override {
+    Search(const DataSetPtr dataset, std::unique_ptr<Config> config, const BitsetView& bitset,
+           milvus::OpContext* op_context) const override {
         if (!index_) {
             LOG_KNOWHERE_ERROR_ << "Could not search empty " << Type();
             return expected<DataSetPtr>::Err(Status::empty_index, "index not loaded");
@@ -118,7 +124,7 @@ class SparseInvertedIndexNode : public IndexNode {
             .dim_max_score_ratio = dim_max_score_ratio,
         };
 
-        auto queries = static_cast<const sparse::SparseRow<T>*>(dataset->GetTensor());
+        auto queries = static_cast<const sparse::SparseRow<value_type>*>(dataset->GetTensor());
         auto nq = dataset->GetRows();
         auto k = cfg.k.value();
         auto p_id = std::make_unique<sparse::label_t[]>(nq * k);
@@ -138,7 +144,7 @@ class SparseInvertedIndexNode : public IndexNode {
  private:
     class RefineIterator : public IndexIterator {
      public:
-        RefineIterator(const sparse::BaseInvertedIndex<T>* index, sparse::SparseRow<T>&& query,
+        RefineIterator(const sparse::BaseInvertedIndex<value_type>* index, sparse::SparseRow<value_type>&& query,
                        std::shared_ptr<PrecomputedDistanceIterator> precomputed_it,
                        const sparse::DocValueComputer<float>& computer, bool use_knowhere_search_pool = true,
                        const float refine_ratio = 0.5f)
@@ -169,8 +175,8 @@ class SparseInvertedIndexNode : public IndexNode {
         }
 
      private:
-        const sparse::BaseInvertedIndex<T>* index_;
-        sparse::SparseRow<T> query_;
+        const sparse::BaseInvertedIndex<value_type>* index_;
+        sparse::SparseRow<value_type> query_;
         const sparse::DocValueComputer<float> computer_;
         std::shared_ptr<PrecomputedDistanceIterator> precomputed_it_;
         bool first_return_ = true;
@@ -180,14 +186,14 @@ class SparseInvertedIndexNode : public IndexNode {
     // TODO: for now inverted index and wand use the same impl for AnnIterator.
     [[nodiscard]] expected<std::vector<IndexNode::IteratorPtr>>
     AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> config, const BitsetView& bitset,
-                bool use_knowhere_search_pool) const override {
+                bool use_knowhere_search_pool, milvus::OpContext* op_context) const override {
         if (!index_) {
             LOG_KNOWHERE_WARNING_ << "creating iterator on empty index";
             return expected<std::vector<std::shared_ptr<IndexNode::iterator>>>::Err(Status::empty_index,
                                                                                     "index not loaded");
         }
         auto nq = dataset->GetRows();
-        auto queries = static_cast<const sparse::SparseRow<T>*>(dataset->GetTensor());
+        auto queries = static_cast<const sparse::SparseRow<value_type>*>(dataset->GetTensor());
 
         auto cfg = static_cast<const SparseInvertedIndexConfig&>(*config);
         auto computer_or = index_->GetDocValueComputer(cfg);
@@ -207,7 +213,7 @@ class SparseInvertedIndexNode : public IndexNode {
                 // Heavy computations with `compute_dist_func` will be deferred until the first call to
                 // 'Iterator->Next()'.
                 auto compute_dist_func = [=]() -> std::vector<DistId> {
-                    auto queries = static_cast<const sparse::SparseRow<T>*>(dataset->GetTensor());
+                    auto queries = static_cast<const sparse::SparseRow<value_type>*>(dataset->GetTensor());
                     std::vector<float> distances =
                         index_->GetAllDistances(queries[i], drop_ratio_search, bitset, computer);
                     std::vector<DistId> distances_ids;
@@ -227,7 +233,7 @@ class SparseInvertedIndexNode : public IndexNode {
                                                                             use_knowhere_search_pool);
                     vec[i] = it;
                 } else {
-                    sparse::SparseRow<T> query_copy(queries[i]);
+                    sparse::SparseRow<value_type> query_copy(queries[i]);
                     auto it = std::make_shared<PrecomputedDistanceIterator>(compute_dist_func, true, false);
                     vec[i] = std::make_shared<RefineIterator>(index_, std::move(query_copy), it, computer,
                                                               use_knowhere_search_pool);
@@ -241,7 +247,7 @@ class SparseInvertedIndexNode : public IndexNode {
     }
 
     [[nodiscard]] expected<DataSetPtr>
-    GetVectorByIds(const DataSetPtr dataset) const override {
+    GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const override {
         return expected<DataSetPtr>::Err(Status::not_implemented, "GetVectorByIds not implemented");
     }
 
@@ -267,7 +273,11 @@ class SparseInvertedIndexNode : public IndexNode {
             return Status::empty_index;
         }
         MemoryIOWriter writer;
-        RETURN_IF_ERROR(index_->Save(writer));
+        if (version_use_raw_data()) {
+            RETURN_IF_ERROR(index_->SerializeV0(writer));
+        } else {
+            RETURN_IF_ERROR(index_->Serialize(writer));
+        }
         std::shared_ptr<uint8_t[]> data(writer.data());
         binset.Append(Type(), data, writer.tellg());
         return Status::success;
@@ -291,7 +301,12 @@ class SparseInvertedIndexNode : public IndexNode {
             return index_or.error();
         }
         index_ = index_or.value();
-        return index_->Load(reader, 0, "");
+        if (version_use_raw_data()) {
+            return index_->DeserializeV0(reader, 0, "");
+        } else {
+            binary_ = binary;  // save the binary to avoid being freed
+            return index_->Deserialize(reader);
+        }
     }
 
     Status
@@ -321,17 +336,15 @@ class SparseInvertedIndexNode : public IndexNode {
             LOG_KNOWHERE_ERROR_ << "Failed to mmap file " << filename << ": " << strerror(errno);
             return Status::disk_file_error;
         }
-
-        auto cleanup_mmap = [map_size, filename](void* map_addr) {
-            if (munmap(map_addr, map_size) != 0) {
-                LOG_KNOWHERE_ERROR_ << "Failed to munmap file " << filename << ": " << strerror(errno);
-            }
-        };
-        std::unique_ptr<void, decltype(cleanup_mmap)> mmap_guard(mapped_memory, cleanup_mmap);
-
+        auto mmap_guard = std::make_unique<MmapGuard>(map_size, filename, mapped_memory);
         MemoryIOReader map_reader(reinterpret_cast<uint8_t*>(mapped_memory), map_size);
-        auto supplement_target_filename = filename + ".knowhere_sparse_index_supplement";
-        return index_->Load(map_reader, map_flags, supplement_target_filename);
+        if (version_use_raw_data()) {
+            auto supplement_target_filename = filename + ".knowhere_sparse_index_supplement";
+            return index_->DeserializeV0(map_reader, map_flags, supplement_target_filename);
+        } else {
+            mmap_guard_ = std::move(mmap_guard);
+            return index_->Deserialize(map_reader);
+        }
     }
 
     static std::unique_ptr<BaseConfig>
@@ -367,11 +380,11 @@ class SparseInvertedIndexNode : public IndexNode {
 
  private:
     template <bool mmapped>
-    expected<sparse::BaseInvertedIndex<T>*>
+    expected<sparse::BaseInvertedIndex<value_type>*>
     CreateIndex(const SparseInvertedIndexConfig& cfg) const {
         if (IsMetricType(cfg.metric_type.value(), metric::BM25)) {
             if (!cfg.bm25_k1.has_value() || !cfg.bm25_b.has_value() || !cfg.bm25_avgdl.has_value()) {
-                return expected<sparse::BaseInvertedIndex<T>*>::Err(
+                return expected<sparse::BaseInvertedIndex<value_type>*>::Err(
                     Status::invalid_args, "BM25 parameters k1, b, and avgdl must be set when building/loading");
             }
             auto k1 = cfg.bm25_k1.value();
@@ -382,40 +395,46 @@ class SparseInvertedIndexNode : public IndexNode {
             avgdl = std::max(avgdl, 1.0f);
 
             if (use_wand || cfg.inverted_index_algo.value() == "DAAT_WAND") {
-                auto index = new sparse::InvertedIndex<T, uint16_t, sparse::InvertedIndexAlgo::DAAT_WAND, mmapped>(
-                    sparse::SparseMetricType::METRIC_BM25);
+                auto index =
+                    new sparse::InvertedIndex<value_type, uint16_t, sparse::InvertedIndexAlgo::DAAT_WAND, mmapped>(
+                        sparse::SparseMetricType::METRIC_BM25);
                 index->SetBM25Params(k1, b, avgdl);
                 return index;
             } else if (cfg.inverted_index_algo.value() == "DAAT_MAXSCORE") {
-                auto index = new sparse::InvertedIndex<T, uint16_t, sparse::InvertedIndexAlgo::DAAT_MAXSCORE, mmapped>(
-                    sparse::SparseMetricType::METRIC_BM25);
+                auto index =
+                    new sparse::InvertedIndex<value_type, uint16_t, sparse::InvertedIndexAlgo::DAAT_MAXSCORE, mmapped>(
+                        sparse::SparseMetricType::METRIC_BM25);
                 index->SetBM25Params(k1, b, avgdl);
                 return index;
             } else if (cfg.inverted_index_algo.value() == "TAAT_NAIVE") {
-                auto index = new sparse::InvertedIndex<T, uint16_t, sparse::InvertedIndexAlgo::TAAT_NAIVE, mmapped>(
-                    sparse::SparseMetricType::METRIC_BM25);
+                auto index =
+                    new sparse::InvertedIndex<value_type, uint16_t, sparse::InvertedIndexAlgo::TAAT_NAIVE, mmapped>(
+                        sparse::SparseMetricType::METRIC_BM25);
                 index->SetBM25Params(k1, b, avgdl);
                 return index;
             } else {
-                return expected<sparse::BaseInvertedIndex<T>*>::Err(Status::invalid_args,
-                                                                    "Invalid search algorithm for SparseInvertedIndex");
+                return expected<sparse::BaseInvertedIndex<value_type>*>::Err(
+                    Status::invalid_args, "Invalid search algorithm for SparseInvertedIndex");
             }
         } else {
             if (use_wand || cfg.inverted_index_algo.value() == "DAAT_WAND") {
-                auto index = new sparse::InvertedIndex<T, T, sparse::InvertedIndexAlgo::DAAT_WAND, mmapped>(
-                    sparse::SparseMetricType::METRIC_IP);
+                auto index =
+                    new sparse::InvertedIndex<value_type, float, sparse::InvertedIndexAlgo::DAAT_WAND, mmapped>(
+                        sparse::SparseMetricType::METRIC_IP);
                 return index;
             } else if (cfg.inverted_index_algo.value() == "DAAT_MAXSCORE") {
-                auto index = new sparse::InvertedIndex<T, T, sparse::InvertedIndexAlgo::DAAT_MAXSCORE, mmapped>(
-                    sparse::SparseMetricType::METRIC_IP);
+                auto index =
+                    new sparse::InvertedIndex<value_type, float, sparse::InvertedIndexAlgo::DAAT_MAXSCORE, mmapped>(
+                        sparse::SparseMetricType::METRIC_IP);
                 return index;
             } else if (cfg.inverted_index_algo.value() == "TAAT_NAIVE") {
-                auto index = new sparse::InvertedIndex<T, T, sparse::InvertedIndexAlgo::TAAT_NAIVE, mmapped>(
-                    sparse::SparseMetricType::METRIC_IP);
+                auto index =
+                    new sparse::InvertedIndex<value_type, float, sparse::InvertedIndexAlgo::TAAT_NAIVE, mmapped>(
+                        sparse::SparseMetricType::METRIC_IP);
                 return index;
             } else {
-                return expected<sparse::BaseInvertedIndex<T>*>::Err(Status::invalid_args,
-                                                                    "Invalid search algorithm for SparseInvertedIndex");
+                return expected<sparse::BaseInvertedIndex<value_type>*>::Err(
+                    Status::invalid_args, "Invalid search algorithm for SparseInvertedIndex");
             }
         }
     }
@@ -428,9 +447,32 @@ class SparseInvertedIndexNode : public IndexNode {
         }
     }
 
-    sparse::BaseInvertedIndex<T>* index_{};
+    [[nodiscard]] bool
+    version_use_raw_data() const {
+        return index_version_ < 8;
+    }
+
+    struct MmapGuard {
+        size_t map_size;
+        std::string filename;
+        void* map_addr;
+
+        MmapGuard(size_t size, const std::string& fname, void* addr) : map_size(size), filename(fname), map_addr(addr) {
+        }
+
+        ~MmapGuard() {
+            if (munmap(map_addr, map_size) != 0) {
+                LOG_KNOWHERE_ERROR_ << "Failed to munmap file " << filename << ": " << strerror(errno);
+            }
+        }
+    };
+
+    sparse::BaseInvertedIndex<value_type>* index_{};
     std::shared_ptr<ThreadPool> search_pool_;
     std::shared_ptr<ThreadPool> build_pool_;
+    const int32_t index_version_;
+    BinaryPtr binary_{nullptr};
+    std::unique_ptr<MmapGuard> mmap_guard_{nullptr};
 };  // class SparseInvertedIndexNode
 
 // Concurrent version of SparseInvertedIndexNode
@@ -438,6 +480,9 @@ class SparseInvertedIndexNode : public IndexNode {
 // Thread safety: only the overridden methods are allowed to be called concurrently.
 template <typename T, bool use_wand>
 class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
+    static_assert(std::is_same_v<T, knowhere::sparse_u32_f32>, "SparseInvertedIndexNode only support sparse_u32_f32");
+    using value_type = typename T::ValueType;
+
  public:
     explicit SparseInvertedIndexNodeCC(const int32_t& version, const Object& object)
         : SparseInvertedIndexNode<T, use_wand>(version, object) {
@@ -457,7 +502,7 @@ class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
         auto cfg = static_cast<const SparseInvertedIndexConfig&>(*config);
         if (IsMetricType(cfg.metric_type.value(), metric::IP)) {
             // insert dataset to raw data if metric type is IP
-            auto data = static_cast<const sparse::SparseRow<T>*>(dataset->GetTensor());
+            auto data = static_cast<const sparse::SparseRow<value_type>*>(dataset->GetTensor());
             auto rows = dataset->GetRows();
             raw_data_.insert(raw_data_.end(), data, data + rows);
         }
@@ -470,14 +515,15 @@ class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
     }
 
     expected<DataSetPtr>
-    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    Search(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
+           milvus::OpContext* op_context) const override {
         ReadPermission permission(*this);
-        return SparseInvertedIndexNode<T, use_wand>::Search(dataset, std::move(cfg), bitset);
+        return SparseInvertedIndexNode<T, use_wand>::Search(dataset, std::move(cfg), bitset, op_context);
     }
 
     expected<std::vector<IndexNode::IteratorPtr>>
     AnnIterator(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
-                bool use_knowhere_search_pool) const override {
+                bool use_knowhere_search_pool, milvus::OpContext* op_context) const override {
         ReadPermission permission(*this);
         // Always uses PrecomputedDistanceIterator for SparseInvertedIndexNodeCC:
         // If we want to use RefineIterator, it needs to get another ReadPermission when calling
@@ -485,13 +531,14 @@ class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
         auto config = static_cast<const knowhere::SparseInvertedIndexConfig&>(*cfg);
         config.drop_ratio_search = 0.0f;
         return SparseInvertedIndexNode<T, use_wand>::AnnIterator(dataset, std::move(cfg), bitset,
-                                                                 use_knowhere_search_pool);
+                                                                 use_knowhere_search_pool, op_context);
     }
 
     expected<DataSetPtr>
-    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset) const override {
+    RangeSearch(const DataSetPtr dataset, std::unique_ptr<Config> cfg, const BitsetView& bitset,
+                milvus::OpContext* op_context) const override {
         ReadPermission permission(*this);
-        return SparseInvertedIndexNode<T, use_wand>::RangeSearch(dataset, std::move(cfg), bitset);
+        return SparseInvertedIndexNode<T, use_wand>::RangeSearch(dataset, std::move(cfg), bitset, op_context);
     }
 
     int64_t
@@ -519,7 +566,7 @@ class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
     }
 
     expected<DataSetPtr>
-    GetVectorByIds(const DataSetPtr dataset) const override {
+    GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const override {
         ReadPermission permission(*this);
 
         if (raw_data_.empty()) {
@@ -528,7 +575,7 @@ class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
 
         auto rows = dataset->GetRows();
         auto ids = dataset->GetIds();
-        auto data = std::make_unique<sparse::SparseRow<T>[]>(rows);
+        auto data = std::make_unique<sparse::SparseRow<value_type>[]>(rows);
         int64_t dim = 0;
 
         try {
@@ -598,7 +645,7 @@ class SparseInvertedIndexNodeCC : public SparseInvertedIndexNode<T, use_wand> {
     mutable std::queue<uint64_t> add_tasks_;
     mutable uint64_t next_task_id_ = 0;
     mutable uint64_t current_task_id_ = 0;
-    mutable std::vector<sparse::SparseRow<T>> raw_data_ = {};
+    mutable std::vector<sparse::SparseRow<value_type>> raw_data_ = {};
 };  // class SparseInvertedIndexNodeCC
 
 #ifdef KNOWHERE_WITH_CARDINAL

@@ -261,7 +261,8 @@ template <typename T>
 std::string
 test_hnsw(const knowhere::DataSetPtr& default_ds_ptr, const knowhere::DataSetPtr& query_ds_ptr,
           const knowhere::DataSetPtr& golden_result, const std::vector<int32_t>& index_params,
-          const knowhere::Json& conf, const bool mv_only_enable, const knowhere::BitsetView bitset_view) {
+          const knowhere::Json& conf, const bool mv_only_enable, const knowhere::BitsetView bitset_view,
+          float expected_recall = 0.8) {
     const std::string index_type = conf[knowhere::meta::INDEX_TYPE].get<std::string>();
 
     // load indices
@@ -292,8 +293,8 @@ test_hnsw(const knowhere::DataSetPtr& default_ds_ptr, const knowhere::DataSetPtr
 
     printf("Recall is %f, %f. Search took %f ms\n", recall, recall_loaded, search_elapsed);
 
-    REQUIRE(recall >= 0.8);
-    REQUIRE(recall_loaded >= 0.8);
+    REQUIRE(recall >= expected_recall);
+    REQUIRE(recall_loaded >= expected_recall);
     REQUIRE(recall == recall_loaded);
 
     // test HasRawData()
@@ -307,6 +308,7 @@ test_hnsw(const knowhere::DataSetPtr& default_ds_ptr, const knowhere::DataSetPtr
         const auto rows = default_t_ds_ptr->GetRows();
 
         int64_t* ids = new int64_t[rows];
+        printf("match_datasets ids: ");
         for (int64_t i = 0; i < rows; i++) {
             ids[i] = i;
         }
@@ -327,7 +329,8 @@ template <typename T>
 std::string
 test_hnsw_range(const knowhere::DataSetPtr& default_ds_ptr, const knowhere::DataSetPtr& query_ds_ptr,
                 const knowhere::DataSetPtr& golden_result, const std::vector<int32_t>& index_params,
-                const knowhere::Json& conf, const bool mv_only_enable, const knowhere::BitsetView bitset_view) {
+                const knowhere::Json& conf, const bool mv_only_enable, const knowhere::BitsetView bitset_view,
+                float expected_recall = 0.8) {
     const std::string index_type = conf[knowhere::meta::INDEX_TYPE].get<std::string>();
 
     // load indices
@@ -357,12 +360,12 @@ test_hnsw_range(const knowhere::DataSetPtr& default_ds_ptr, const knowhere::Data
     float recall = GetRangeSearchRecall(*golden_result, *result.value());
     float recall_loaded = GetRangeSearchRecall(*golden_result, *result_loaded.value());
 
-    printf("Recall is %f, %f. Filtered %zd of %zd (on average). Search took %f ms\n", recall, recall_loaded,
-           result.value()->GetLims()[query_ds_ptr->GetRows()] / query_ds_ptr->GetRows(), default_t_ds_ptr->GetRows(),
-           range_search_elapsed);
+    printf("Recall is %f, %f. Filtered %zd of %zd (on average), bitset rate %.2f. Search took %f ms\n", recall,
+           recall_loaded, result.value()->GetLims()[query_ds_ptr->GetRows()] / query_ds_ptr->GetRows(),
+           default_t_ds_ptr->GetRows(), bitset_view.filter_ratio(), range_search_elapsed);
 
-    REQUIRE(recall >= 0.8);
-    REQUIRE(recall_loaded >= 0.8);
+    REQUIRE(recall >= expected_recall);
+    REQUIRE(recall_loaded >= expected_recall);
     REQUIRE(recall == recall_loaded);
 
     // test HasRawData()
@@ -521,11 +524,6 @@ TEST_CASE("Search for FAISS HNSW Indices", "Benchmark and validation") {
                     auto partition_size = scalar_info[0][0].size();  // will be masked by partition key value
 
                     for (const bool mv_only_enable : MV_ONLYs) {
-#ifdef KNOWHERE_WITH_CARDINAL
-                        if (mv_only_enable) {
-                            continue;
-                        }
-#endif
                         printf("with mv only enabled : %d\n", mv_only_enable);
                         if (mv_only_enable) {
                             default_ds_ptr->Set(knowhere::meta::SCALAR_INFO, scalar_info);
@@ -534,20 +532,21 @@ TEST_CASE("Search for FAISS HNSW Indices", "Benchmark and validation") {
                         std::vector<std::string> index_files;
                         std::string index_file;
 
-                        // test various bitset rates
                         for (const float bitset_rate : BITSET_RATES) {
-                            const int32_t nbits_set = mv_only_enable
-                                                          ? partition_size + (nb - partition_size) * bitset_rate
-                                                          : nb * bitset_rate;
+                            // nbits_set is the number of bits that should be set to 1 (skipped during search)
+                            const int32_t nbits_set = mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                            const int32_t filter_out_bits =
+                                mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                             const std::vector<uint8_t> bitset_data =
-                                mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                               : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                mv_only_enable
+                                    ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                    : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
 
                             // initialize bitset_view.
                             // provide a default one if nbits_set == 0
                             knowhere::BitsetView bitset_view = nullptr;
-                            if (nbits_set != 0) {
-                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                            if (filter_out_bits != 0) {
+                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                             }
 
                             // get a golden result
@@ -656,18 +655,19 @@ TEST_CASE("Search for FAISS HNSW Indices", "Benchmark and validation") {
 
                         // test various bitset rates
                         for (const float bitset_rate : BITSET_RATES) {
-                            const int32_t nbits_set = mv_only_enable
-                                                          ? partition_size + (nb - partition_size) * bitset_rate
-                                                          : nb * bitset_rate;
+                            const int32_t nbits_set = mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                            const int32_t filter_out_bits =
+                                mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                             const std::vector<uint8_t> bitset_data =
-                                mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                               : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                mv_only_enable
+                                    ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                    : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
 
                             // initialize bitset_view.
                             // provide a default one if nbits_set == 0
                             knowhere::BitsetView bitset_view = nullptr;
-                            if (nbits_set != 0) {
-                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                            if (filter_out_bits != 0) {
+                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                             }
 
                             // get a golden result
@@ -877,18 +877,19 @@ TEST_CASE("Search for FAISS HNSW Indices", "Benchmark and validation") {
 
                         // test various bitset rates
                         for (const float bitset_rate : BITSET_RATES) {
-                            const int32_t nbits_set = mv_only_enable
-                                                          ? partition_size + (nb - partition_size) * bitset_rate
-                                                          : nb * bitset_rate;
+                            const int32_t nbits_set = mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                            const int32_t filter_out_bits =
+                                mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                             const std::vector<uint8_t> bitset_data =
-                                mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                               : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                mv_only_enable
+                                    ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                    : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
 
                             // initialize bitset_view.
                             // provide a default one if nbits_set == 0
                             knowhere::BitsetView bitset_view = nullptr;
-                            if (nbits_set != 0) {
-                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                            if (filter_out_bits != 0) {
+                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                             }
 
                             // get a golden result
@@ -1087,18 +1088,19 @@ TEST_CASE("Search for FAISS HNSW Indices", "Benchmark and validation") {
 
                         // test various bitset rates
                         for (const float bitset_rate : BITSET_RATES) {
-                            const int32_t nbits_set = mv_only_enable
-                                                          ? partition_size + (nb - partition_size) * bitset_rate
-                                                          : nb * bitset_rate;
+                            const int32_t nbits_set = mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                            const int32_t filter_out_bits =
+                                mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                             const std::vector<uint8_t> bitset_data =
-                                mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                               : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                mv_only_enable
+                                    ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                    : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
 
                             // initialize bitset_view.
                             // provide a default one if nbits_set == 0
                             knowhere::BitsetView bitset_view = nullptr;
-                            if (nbits_set != 0) {
-                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                            if (filter_out_bits != 0) {
+                                bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                             }
 
                             // get a golden result
@@ -1424,18 +1426,20 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                             // test various bitset rates
                             for (const float bitset_rate : BITSET_RATES) {
-                                const int32_t nbits_set = mv_only_enable
-                                                              ? partition_size + (nb - partition_size) * bitset_rate
-                                                              : nb * bitset_rate;
+                                const int32_t nbits_set =
+                                    mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                                const int32_t filter_out_bits =
+                                    mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                                 const std::vector<uint8_t> bitset_data =
-                                    mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                                   : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                    mv_only_enable
+                                        ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                        : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
 
                                 // initialize bitset_view.
                                 // provide a default one if nbits_set == 0
                                 knowhere::BitsetView bitset_view = nullptr;
-                                if (nbits_set != 0) {
-                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                                if (filter_out_bits != 0) {
+                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                                 }
 
                                 // get a golden result
@@ -1557,18 +1561,20 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                             // test various bitset rates
                             for (const float bitset_rate : BITSET_RATES) {
-                                const int32_t nbits_set = mv_only_enable
-                                                              ? partition_size + (nb - partition_size) * bitset_rate
-                                                              : nb * bitset_rate;
+                                const int32_t nbits_set =
+                                    mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                                const int32_t filter_out_bits =
+                                    mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                                 const std::vector<uint8_t> bitset_data =
-                                    mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                                   : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                    mv_only_enable
+                                        ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                        : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
 
                                 // initialize bitset_view.
                                 // provide a default one if nbits_set == 0
                                 knowhere::BitsetView bitset_view = nullptr;
-                                if (nbits_set != 0) {
-                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                                if (filter_out_bits != 0) {
+                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                                 }
 
                                 // get a golden result
@@ -1787,6 +1793,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                             GenerateScalarInfo(nb);
                         auto partition_size = scalar_info[0][0].size();  // will be masked by partition key value
 
+                        float expected_recall = 0.75;
                         for (const bool mv_only_enable : MV_ONLYs) {
                             printf("with mv only enabled : %d\n", mv_only_enable);
                             if (mv_only_enable) {
@@ -1797,17 +1804,19 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                             // test various bitset rates
                             for (const float bitset_rate : BITSET_RATES) {
-                                const int32_t nbits_set = mv_only_enable
-                                                              ? partition_size + (nb - partition_size) * bitset_rate
-                                                              : nb * bitset_rate;
+                                const int32_t nbits_set =
+                                    mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                                const int32_t filter_out_bits =
+                                    mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                                 const std::vector<uint8_t> bitset_data =
-                                    mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                                   : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                    mv_only_enable
+                                        ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                        : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
                                 // initialize bitset_view.
                                 // provide a default one if nbits_set == 0
                                 knowhere::BitsetView bitset_view = nullptr;
-                                if (nbits_set != 0) {
-                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                                if (filter_out_bits != 0) {
+                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                                 }
 
                                 // get a golden result
@@ -1831,9 +1840,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         pq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim, nb, radius,
                                         range_filter, int(bitset_rate * 100));
 
-                                    index_file = test_hnsw_range<knowhere::fp32>(default_ds_ptr, query_ds_ptr,
-                                                                                 golden_result.value(), params, conf,
-                                                                                 mv_only_enable, bitset_view);
+                                    index_file = test_hnsw_range<knowhere::fp32>(
+                                        default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                        mv_only_enable, bitset_view, expected_recall);
                                     index_files.emplace_back(index_file);
 
                                     // test fp16 candidate
@@ -1843,9 +1852,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         pq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim, nb, radius,
                                         range_filter, int(bitset_rate * 100));
 
-                                    index_file = test_hnsw_range<knowhere::fp16>(default_ds_ptr, query_ds_ptr,
-                                                                                 golden_result.value(), params, conf,
-                                                                                 mv_only_enable, bitset_view);
+                                    index_file = test_hnsw_range<knowhere::fp16>(
+                                        default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                        mv_only_enable, bitset_view, expected_recall);
                                     index_files.emplace_back(index_file);
 
                                     // test bf16 candidate
@@ -1855,9 +1864,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         pq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim, nb, radius,
                                         range_filter, int(bitset_rate * 100));
 
-                                    index_file = test_hnsw_range<knowhere::bf16>(default_ds_ptr, query_ds_ptr,
-                                                                                 golden_result.value(), params, conf,
-                                                                                 mv_only_enable, bitset_view);
+                                    index_file = test_hnsw_range<knowhere::bf16>(
+                                        default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                        mv_only_enable, bitset_view, expected_recall);
                                     index_files.emplace_back(index_file);
 
                                     if (index_support_int8(conf)) {
@@ -1869,9 +1878,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                             pq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim, nb,
                                             radius, range_filter, int(bitset_rate * 100));
 
-                                        index_file = test_hnsw_range<knowhere::int8>(default_ds_ptr, query_ds_ptr,
-                                                                                     golden_result.value(), params,
-                                                                                     conf, mv_only_enable, bitset_view);
+                                        index_file = test_hnsw_range<knowhere::int8>(
+                                            default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                            mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
 
@@ -1898,7 +1907,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                                         index_file = test_hnsw_range<knowhere::fp32>(
                                             default_ds_ptr, query_ds_ptr, golden_result.value(), params_refine,
-                                            conf_refine, mv_only_enable, bitset_view);
+                                            conf_refine, mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
 
@@ -1925,7 +1934,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                                         index_file = test_hnsw_range<knowhere::fp16>(
                                             default_ds_ptr, query_ds_ptr, golden_result.value(), params_refine,
-                                            conf_refine, mv_only_enable, bitset_view);
+                                            conf_refine, mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
 
@@ -1952,7 +1961,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                                         index_file = test_hnsw_range<knowhere::bf16>(
                                             default_ds_ptr, query_ds_ptr, golden_result.value(), params_refine,
-                                            conf_refine, mv_only_enable, bitset_view);
+                                            conf_refine, mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
                                 }
@@ -2014,6 +2023,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                             GenerateScalarInfo(nb);
                         auto partition_size = scalar_info[0][0].size();  // will be masked by partition key value
 
+                        float expected_recall = 0.75;
                         for (const bool mv_only_enable : MV_ONLYs) {
                             printf("with mv only enabled : %d\n", mv_only_enable);
                             if (mv_only_enable) {
@@ -2025,17 +2035,19 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
 
                             // test various bitset rates
                             for (const float bitset_rate : BITSET_RATES) {
-                                const int32_t nbits_set = mv_only_enable
-                                                              ? partition_size + (nb - partition_size) * bitset_rate
-                                                              : nb * bitset_rate;
+                                const int32_t nbits_set =
+                                    mv_only_enable ? partition_size * bitset_rate : nb * bitset_rate;
+                                const int32_t filter_out_bits =
+                                    mv_only_enable ? (nb - partition_size) + nbits_set : nbits_set;
                                 const std::vector<uint8_t> bitset_data =
-                                    mv_only_enable ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, 0)
-                                                   : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
+                                    mv_only_enable
+                                        ? GenerateBitsetByScalarInfoAndFirstTBits(scalar_info[0][0], nb, nbits_set)
+                                        : GenerateBitsetWithRandomTbitsSet(nb, nbits_set);
                                 // initialize bitset_view.
                                 // provide a default one if nbits_set == 0
                                 knowhere::BitsetView bitset_view = nullptr;
-                                if (nbits_set != 0) {
-                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, nb - nbits_set);
+                                if (filter_out_bits != 0) {
+                                    bitset_view = knowhere::BitsetView(bitset_data.data(), nb, filter_out_bits);
                                 }
 
                                 // get a golden result
@@ -2063,9 +2075,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         prq_num, prq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim,
                                         nb, radius, range_filter, int(bitset_rate * 100));
 
-                                    index_file = test_hnsw_range<knowhere::fp32>(default_ds_ptr, query_ds_ptr,
-                                                                                 golden_result.value(), params, conf,
-                                                                                 mv_only_enable, bitset_view);
+                                    index_file = test_hnsw_range<knowhere::fp32>(
+                                        default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                        mv_only_enable, bitset_view, expected_recall);
                                     index_files.emplace_back(index_file);
 
                                     // test fp16 candidate
@@ -2076,9 +2088,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         prq_num, prq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim,
                                         nb, radius, range_filter, int(bitset_rate * 100));
 
-                                    index_file = test_hnsw_range<knowhere::fp16>(default_ds_ptr, query_ds_ptr,
-                                                                                 golden_result.value(), params, conf,
-                                                                                 mv_only_enable, bitset_view);
+                                    index_file = test_hnsw_range<knowhere::fp16>(
+                                        default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                        mv_only_enable, bitset_view, expected_recall);
                                     index_files.emplace_back(index_file);
 
                                     // test bf16 candidate
@@ -2089,9 +2101,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         prq_num, prq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(), dim,
                                         nb, radius, range_filter, int(bitset_rate * 100));
 
-                                    index_file = test_hnsw_range<knowhere::bf16>(default_ds_ptr, query_ds_ptr,
-                                                                                 golden_result.value(), params, conf,
-                                                                                 mv_only_enable, bitset_view);
+                                    index_file = test_hnsw_range<knowhere::bf16>(
+                                        default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                        mv_only_enable, bitset_view, expected_recall);
                                     index_files.emplace_back(index_file);
 
                                     if (index_support_int8(conf)) {
@@ -2103,9 +2115,9 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                             prq_num, prq_m, NBITS[nbits_type], DISTANCE_TYPES[distance_type].c_str(),
                                             dim, nb, radius, range_filter, int(bitset_rate * 100));
 
-                                        index_file = test_hnsw_range<knowhere::int8>(default_ds_ptr, query_ds_ptr,
-                                                                                     golden_result.value(), params,
-                                                                                     conf, mv_only_enable, bitset_view);
+                                        index_file = test_hnsw_range<knowhere::int8>(
+                                            default_ds_ptr, query_ds_ptr, golden_result.value(), params, conf,
+                                            mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
 
@@ -2134,7 +2146,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         // test a candidate
                                         index_file = test_hnsw_range<knowhere::fp32>(
                                             default_ds_ptr, query_ds_ptr, golden_result.value(), params_refine,
-                                            conf_refine, mv_only_enable, bitset_view);
+                                            conf_refine, mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
 
@@ -2163,7 +2175,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         // test a candidate
                                         index_file = test_hnsw_range<knowhere::fp16>(
                                             default_ds_ptr, query_ds_ptr, golden_result.value(), params_refine,
-                                            conf_refine, mv_only_enable, bitset_view);
+                                            conf_refine, mv_only_enable, bitset_view, expected_recall);
 
                                         index_files.emplace_back(index_file);
                                     }
@@ -2193,7 +2205,7 @@ TEST_CASE("RangeSearch for FAISS HNSW Indices", "Benchmark and validation for Ra
                                         // test a candidate
                                         index_file = test_hnsw_range<knowhere::bf16>(
                                             default_ds_ptr, query_ds_ptr, golden_result.value(), params_refine,
-                                            conf_refine, mv_only_enable, bitset_view);
+                                            conf_refine, mv_only_enable, bitset_view, expected_recall);
                                         index_files.emplace_back(index_file);
                                     }
                                 }
@@ -2281,5 +2293,146 @@ TEST_CASE("hnswlib to FAISS HNSW for HNSW_FLAT", "Check search fallback") {
         // validate
         auto recall = GetKNNRecall(*hnswlib_result.value(), *faiss_result.value());
         REQUIRE(recall == 1);
+    }
+}
+
+TEST_CASE("External ID Map for 1-hop Bitset Check", "[external_id_map]") {
+    const int64_t NB = 1000;
+    const int64_t dim = 128;
+    const int64_t NQ = 10;
+    const int64_t k = 10;
+    const int64_t range_search_k = k;
+    const float radius = std::numeric_limits<float>::max();
+
+    // Configure index
+    knowhere::Json conf;
+    conf[knowhere::meta::INDEX_TYPE] = knowhere::IndexEnum::INDEX_HNSW;
+    conf[knowhere::meta::ROWS] = NB;
+    conf[knowhere::meta::DIM] = dim;
+    conf[knowhere::meta::METRIC_TYPE] = knowhere::metric::L2;
+    conf[knowhere::meta::TOPK] = k;
+    conf[knowhere::meta::RANGE_SEARCH_K] = range_search_k;
+    conf[knowhere::meta::RADIUS] = radius;
+    conf[knowhere::indexparam::M] = 16;
+    conf[knowhere::indexparam::EFCONSTRUCTION] = 96;
+    conf[knowhere::indexparam::EF] = 64;
+    const std::string index_type = conf[knowhere::meta::INDEX_TYPE].get<std::string>();
+
+    const std::vector<bool> MV_ONLYs = {false, true};
+    const std::vector<int64_t> PARTITION_NUMS = {1, 5};
+    const std::vector<float> FILTER_RATES = {0.0, 0.5, 0.98, 1.0};
+
+    for (const int64_t partition_num : PARTITION_NUMS) {
+        std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>> scalar_info =
+            GenerateScalarInfo(NB, partition_num);
+
+        for (const bool mv_only_enable : MV_ONLYs) {
+            // Generate test data
+            auto dataset = GenDataSet(NB, dim, (uint64_t)123);
+            auto query_dataset = GenDataSet(NQ, dim, (uint64_t)456);
+            if (mv_only_enable) {
+                dataset->Set(knowhere::meta::SCALAR_INFO, scalar_info);
+            }
+            std::string index_file_name =
+                std::string("hnsw_1hop_bitset_check") + (mv_only_enable ? "_mv_only" : "") + ".index";
+
+            knowhere::Index<knowhere::IndexNode> index =
+                create_index<knowhere::fp32>(index_type, index_file_name, dataset, conf, mv_only_enable);
+
+            // Train and add data
+            auto build_res = index.Build(dataset, conf);
+            REQUIRE(build_res == knowhere::Status::success);
+
+// TODO: foxspy implement idmapping interface for cardinal
+#ifdef KNOWHERE_WITH_CARDINAL
+            continue;
+#endif
+
+            // Verify the external id mapping
+            std::shared_ptr<std::vector<uint32_t>> external_id_map = index.Node()->GetInternalIdToExternalIdMap();
+            REQUIRE(external_id_map != nullptr);
+            REQUIRE(external_id_map->size() == NB);
+
+            // generate a 8-bits bitset data with only 0-idx set to 0 (bit==1 means filter out)
+            // with the external id map, we can map NB-ids to {0, 1}.
+            const std::vector<uint8_t> bitset_data = std::vector<uint8_t>(1, 0xe);
+            knowhere::BitsetView bitset_view = knowhere::BitsetView(bitset_data.data(), 8, 7);
+
+            for (const float filter_rate : FILTER_RATES) {
+                printf("mv_only_enable: %d, partition_num: %ld, filter_rate: %f\n", mv_only_enable, partition_num,
+                       filter_rate);
+
+                // will filter out the id >= valid_cnt points
+                uint32_t valid_cnt = NB * (1.0f - filter_rate);
+
+                auto check_mv_only_result = [&](knowhere::DataSetPtr result, int64_t selected_partition_idx) {
+                    auto nq = result->GetRows();
+                    auto res_k = result->GetDim();
+                    auto lims = result->GetLims();
+                    auto res_ids = result->GetIds();
+
+                    auto length = res_k == 0 ? lims[nq] : res_k * nq;
+
+                    for (size_t i = 0; i < length; ++i) {
+                        if (res_ids[i] < 0) {
+                            continue;
+                        }
+                        REQUIRE(res_ids[i] < valid_cnt);
+                        bool in_partition = std::find(scalar_info[0][selected_partition_idx].begin(),
+                                                      scalar_info[0][selected_partition_idx].end(),
+                                                      res_ids[i]) != scalar_info[0][selected_partition_idx].end();
+                        REQUIRE(in_partition);
+                    }
+                };
+
+                auto check_not_mv_only_result = [&](knowhere::DataSetPtr result) {
+                    auto nq = result->GetRows();
+                    auto res_k = result->GetDim();
+                    auto lims = result->GetLims();
+                    auto res_ids = result->GetIds();
+                    auto length = res_k == 0 ? lims[nq] : res_k * nq;
+
+                    for (size_t i = 0; i < length; ++i) {
+                        REQUIRE(res_ids[i] < valid_cnt);
+                    }
+                };
+
+                if (mv_only_enable) {
+                    for (auto selected_partition_idx = 0; selected_partition_idx < partition_num;
+                         ++selected_partition_idx) {
+                        printf("selected_partition_idx: %d\n", selected_partition_idx);
+
+                        std::vector<uint32_t> internal_id_to_most_external_id_map(NB, 1);
+                        for (int64_t i = 0; i < NB; ++i) {
+                            if (external_id_map->at(i) < valid_cnt &&
+                                std::find(scalar_info[0][selected_partition_idx].begin(),
+                                          scalar_info[0][selected_partition_idx].end(),
+                                          external_id_map->at(i)) != scalar_info[0][selected_partition_idx].end()) {
+                                internal_id_to_most_external_id_map[i] = 0;
+                            }
+                        }
+                        index.Node()->SetInternalIdToMostExternalIdMap(std::move(internal_id_to_most_external_id_map));
+                        auto knn_result = index.Search(query_dataset, conf, bitset_view).value();
+                        check_mv_only_result(knn_result, selected_partition_idx);
+
+                        auto range_result = index.RangeSearch(query_dataset, conf, bitset_view).value();
+                        check_mv_only_result(range_result, selected_partition_idx);
+                    }
+                } else {
+                    std::vector<uint32_t> internal_id_to_most_external_id_map(NB, 1);
+                    for (int64_t i = 0; i < NB; ++i) {
+                        if (external_id_map->at(i) < valid_cnt) {
+                            internal_id_to_most_external_id_map[i] = 0;
+                        }
+                    }
+                    index.Node()->SetInternalIdToMostExternalIdMap(std::move(internal_id_to_most_external_id_map));
+                    auto knn_result = index.Search(query_dataset, conf, bitset_view).value();
+                    check_not_mv_only_result(knn_result);
+
+                    auto range_result = index.RangeSearch(query_dataset, conf, bitset_view).value();
+                    check_not_mv_only_result(range_result);
+                }
+            }
+        }
     }
 }

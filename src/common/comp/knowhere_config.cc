@@ -18,8 +18,8 @@
 #endif
 #include "faiss/Clustering.h"
 #include "faiss/utils/distances.h"
-#include "knowhere/comp/thread_pool.h"
 #include "knowhere/log.h"
+#include "knowhere/thread_pool.h"
 #ifdef KNOWHERE_WITH_GPU
 #include "index/gpu/gpu_res_mgr.h"
 #endif
@@ -164,6 +164,16 @@ KnowhereConfig::SetSearchThreadPoolSize(size_t num_threads) {
 size_t
 KnowhereConfig::GetSearchThreadPoolSize() {
     return knowhere::ThreadPool::GetGlobalSearchThreadPoolSize();
+}
+
+void
+KnowhereConfig::SetFetchThreadPoolSize(size_t num_threads) {
+    knowhere::ThreadPool::SetGlobalFetchThreadPoolSize(num_threads);
+}
+
+size_t
+KnowhereConfig::GetFetchThreadPoolSize() {
+    return knowhere::ThreadPool::GetGlobalFetchThreadPoolSize();
 }
 
 void

@@ -67,8 +67,9 @@ GenBinDataSet(int rows, int dim, int seed = 42) {
     std::mt19937 rng(seed);
     std::uniform_int_distribution<> distrib(0.0, 100.0);
     int uint8_num = dim / 8;
-    uint8_t* ts = new uint8_t[rows * uint8_num];
-    for (int i = 0; i < rows * uint8_num; ++i) ts[i] = (uint8_t)distrib(rng);
+    uint64_t total_size = rows * uint8_num;
+    uint8_t* ts = new uint8_t[total_size];
+    for (uint64_t i = 0; i < total_size; ++i) ts[i] = (uint8_t)distrib(rng);
     auto ds = knowhere::GenDataSet(rows, dim, ts);
     ds->SetIsOwner(true);
     return ds;
@@ -120,7 +121,6 @@ GetKNNRecall(const knowhere::DataSet& ground_truth, const knowhere::DataSet& res
     for (auto i = 0; i < nq; ++i) {
         std::vector<int64_t> ids_0(gt_ids + i * gt_k, gt_ids + i * gt_k + res_k);
         std::vector<int64_t> ids_1(res_ids + i * res_k, res_ids + i * res_k + res_k);
-
         std::sort(ids_0.begin(), ids_0.end());
         std::sort(ids_1.begin(), ids_1.end());
 
@@ -247,6 +247,28 @@ GetRelativeLoss(float gt_res, float res) {
     return std::abs((gt_res - res) / gt_res);
 }
 
+template <typename DataType>
+void
+WriteRawDataToDisk(const std::string data_path, const DataType* raw_data, const uint32_t num, const uint32_t dim) {
+    std::ofstream writer(data_path.c_str(), std::ios::binary);
+    writer.write((char*)&num, sizeof(uint32_t));
+    writer.write((char*)&dim, sizeof(uint32_t));
+    uint64_t size = sizeof(DataType) * num * dim;
+    if constexpr (std::is_same_v<DataType, knowhere::bin1>) {
+        size = num * dim / 8.0;
+    }
+    writer.write((char*)raw_data, size);
+    writer.close();
+}
+
+inline void
+WriteEmbListOffsetToDisk(const std::string data_path, const size_t* lims, const size_t num) {
+    std::ofstream writer(data_path.c_str(), std::ios::binary);
+    writer.write((char*)&num, sizeof(size_t));
+    writer.write((char*)lims, num * sizeof(size_t));
+    writer.close();
+}
+
 inline bool
 CheckDistanceInScope(const knowhere::DataSet& result, int topk, float low_bound, float high_bound) {
     auto ids = result.GetIds();
@@ -284,22 +306,37 @@ CheckDistanceInScope(const knowhere::DataSet& result, float low_bound, float hig
 }
 
 inline std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>
-GenerateScalarInfo(size_t n) {
+GenerateScalarInfo(size_t n, size_t partition_num = 2) {
     std::vector<std::vector<uint32_t>> scalar_info;
-    scalar_info.reserve(2);
-    std::vector<uint32_t> scalar1;
-    scalar1.reserve(n / 2);
-    std::vector<uint32_t> scalar2;
-    scalar2.reserve(n - n / 2);
-    for (size_t i = 0; i < n; ++i) {
-        if (i % 2 == 0) {
-            scalar2.emplace_back(i);
-        } else {
-            scalar1.emplace_back(i);
+    scalar_info.reserve(partition_num);
+    for (size_t i = 0; i < partition_num; ++i) {
+        std::vector<uint32_t> scalar;
+        scalar.reserve(n / partition_num + 1);
+        for (size_t j = 0; j < n; ++j) {
+            if (j % partition_num == i) {
+                scalar.emplace_back(j);
+            }
         }
+        scalar_info.emplace_back(std::move(scalar));
     }
-    scalar_info.emplace_back(std::move(scalar1));
-    scalar_info.emplace_back(std::move(scalar2));
+    std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>> scalar_map;
+    scalar_map[0] = std::move(scalar_info);
+    return scalar_map;
+}
+
+inline std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>>
+GenerateScalarInfoWithStep(size_t n, size_t partition_num = 2, size_t step = 10) {
+    assert(step * partition_num <= n);
+    std::vector<std::vector<uint32_t>> scalar_info;
+    scalar_info.reserve(partition_num);
+    for (size_t i = 0; i < partition_num; ++i) {
+        std::vector<uint32_t> scalar;
+        scalar_info.emplace_back(std::move(scalar));
+    }
+    for (size_t i = 0; i < n; i += 1) {
+        size_t j = i / step;
+        scalar_info[j % partition_num].emplace_back(i);
+    }
     std::unordered_map<int64_t, std::vector<std::vector<uint32_t>>> scalar_map;
     scalar_map[0] = std::move(scalar_info);
     return scalar_map;
@@ -309,22 +346,32 @@ inline std::vector<uint8_t>
 GenerateBitsetByScalarInfoAndFirstTBits(const std::vector<uint32_t>& scalar, size_t n, size_t t) {
     assert(scalar.size() <= n);
     assert(t >= 0 && t <= n - scalar.size());
-    std::vector<uint8_t> data((n + 8 - 1) / 8, 0);
-    // set bits by scalar info
-    for (size_t i = 0; i < scalar.size(); ++i) {
-        data[scalar[i] >> 3] |= (0x1 << (scalar[i] & 0x7));
+    // initialize all bits to 1 (set the unrelevant partition data to 1)
+    std::vector<uint8_t> data((n + 8 - 1) / 8, 0xff);
+    // set the scalar data to 0 first
+    if (scalar.size() > t) {
+        // reset the [t, scalar.size()) bits to 0
+        for (size_t i = t; i < scalar.size(); ++i) {
+            data[scalar[i] >> 3] &= ~(0x1 << (scalar[i] & 0x7));
+        }
     }
-    size_t count = 0;
-    for (size_t i = 0; i < n; ++i) {
-        if (count == t) {
-            break;
+    return data;
+}
+
+inline std::vector<uint8_t>
+GenerateBitsetByPartition(size_t n, float pass_rate, size_t partition_num) {
+    float acc = 0.0f;
+    std::vector<uint8_t> data((n + 7) / 8, 0xff);
+    for (size_t i = 0; i < n; i += partition_num) {
+        acc += pass_rate;
+        if (acc >= 1.0f) {
+            acc -= 1.0f;
+            data[i >> 3] &= ~(0x1 << (i & 0x7));
         }
-        // already set, skip
-        if (data[i >> 3] & (0x1 << (i & 0x7))) {
-            continue;
-        }
-        data[i >> 3] |= (0x1 << (i & 0x7));
-        ++count;
+    }
+    if (n % 8 != 0) {
+        uint8_t mask = (1u << (n % 8)) - 1;
+        data[data.size() - 1] &= mask;
     }
     return data;
 }
@@ -373,6 +420,15 @@ GenerateRandomDistanceIdPair(size_t n) {
 inline auto
 GenTestVersionList() {
     return GENERATE(as<int32_t>{}, knowhere::Version::GetCurrentVersion().VersionNumber());
+}
+
+inline auto
+GenTestEmbListVersionList() {
+#ifdef KNOWHERE_WITH_CARDINAL
+    return GENERATE(as<int32_t>{}, std::max(knowhere::Version::GetCurrentVersion().VersionNumber(), 9));
+#else
+    return GENERATE(as<int32_t>{}, knowhere::Version::GetCurrentVersion().VersionNumber());
+#endif
 }
 
 inline knowhere::DataSetPtr
@@ -474,3 +530,138 @@ struct StopWatch {
         return elapsed.count();
     }
 };
+
+inline knowhere::DataSetPtr
+GenEmbListDataSet(int rows, int dim, const uint64_t seed = 42, int each_el_len = 10) {
+    std::mt19937 rng(seed);
+    // use int type to cover test cases for fb16, bf16, int8
+    std::uniform_int_distribution<> distrib(-100.0, 100.0);
+    float* ts = new float[rows * dim];
+    for (int i = 0; i < rows * dim; ++i) {
+        ts[i] = (float)distrib(rng);
+    }
+    auto ds = knowhere::GenDataSet(rows, dim, ts);
+    auto ptr = std::make_unique<size_t[]>(size_t(rows / each_el_len) + 2);
+    size_t i = 0;
+    for (; i * each_el_len < (size_t)rows; i += 1) {
+        ptr[i] = i * each_el_len;
+    }
+    ptr[i] = (size_t)rows;
+    const size_t* ptr_const = ptr.release();
+    ds->Set(knowhere::meta::EMB_LIST_OFFSET, ptr_const);
+    ds->SetIsOwner(true);
+    return ds;
+}
+
+template <typename DataType>
+std::vector<knowhere::DataSetPtr>
+SplitEmbListDataSet(const knowhere::DataSetPtr ds, size_t partition_num, int each_el_len = 10) {
+    auto data = ds->GetTensor();
+    auto rows = ds->GetRows();
+    auto dim = ds->GetDim();
+    auto ptr = ds->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET);
+    auto num_el = (rows + each_el_len - 1) / each_el_len;
+
+    auto res = std::vector<knowhere::DataSetPtr>(partition_num);
+    auto each_part_el = num_el / partition_num;
+    for (size_t i = 0; i < partition_num; i++) {
+        auto start_el = i * each_part_el;
+        auto end_el = start_el + each_part_el;
+        if (i == partition_num - 1) {
+            end_el = num_el;
+        }
+        auto cur_rows = (end_el - start_el) * each_el_len;
+        auto ds = knowhere::GenDataSet(cur_rows, dim, (const DataType*)data + start_el * each_el_len * dim);
+        const size_t* ptr_const = ptr + start_el;
+        ds->Set(knowhere::meta::EMB_LIST_OFFSET, ptr_const);
+        ds->SetIsOwner(false);
+        res[i] = std::move(ds);
+    }
+    return res;
+}
+
+inline knowhere::DataSetPtr
+GenEmbListBinDataSet(int rows, int dim, int seed = 42, int each_el_len = 10) {
+    std::mt19937 rng(seed);
+    std::uniform_int_distribution<> distrib(0.0, 100.0);
+    int uint8_dim = dim / 8;
+    uint64_t total_size = rows * uint8_dim;
+    uint8_t* ts = new uint8_t[total_size];
+    for (uint64_t i = 0; i < total_size; ++i) ts[i] = (uint8_t)distrib(rng);
+    auto ds = knowhere::GenDataSet(rows, dim, ts);
+    auto ptr = std::make_unique<size_t[]>(size_t(rows / each_el_len) + 2);
+    size_t i = 0;
+    for (; i * each_el_len < (size_t)rows; i += 1) {
+        ptr[i] = i * each_el_len;
+    }
+    ptr[i] = (size_t)rows;
+    const size_t* ptr_const = ptr.release();
+    ds->Set(knowhere::meta::EMB_LIST_OFFSET, ptr_const);
+    ds->SetIsOwner(true);
+    return ds;
+}
+
+inline knowhere::DataSetPtr
+GenQueryEmbListDataSet(int rows, int dim, const uint64_t seed = 42) {
+    std::mt19937 rng(seed);
+    // use int type to cover test cases for fb16, bf16, int8
+    std::uniform_int_distribution<> distrib(-100.0, 100.0);
+    float* ts = new float[rows * dim];
+    for (int i = 0; i < rows * dim; ++i) {
+        ts[i] = (float)distrib(rng);
+    }
+    auto ds = knowhere::GenDataSet(rows, dim, ts);
+    auto ptr = std::make_unique<size_t[]>(int(sqrt(rows)) + 2);
+    size_t i = 0;
+    while (true) {
+        if (i * i >= (size_t)rows) {
+            break;
+        }
+        ptr[i] = i * i;
+        i += 1;
+    }
+    ptr[i] = (size_t)rows;
+    const size_t* ptr_const = ptr.release();
+    ds->Set(knowhere::meta::EMB_LIST_OFFSET, ptr_const);
+    ds->SetIsOwner(true);
+    return ds;
+}
+
+inline knowhere::DataSetPtr
+GenQueryEmbListBinDataSet(int rows, int dim, const uint64_t seed = 42) {
+    std::mt19937 rng(seed);
+    // use int type to cover test cases for fb16, bf16, int8
+    std::uniform_int_distribution<> distrib(0.0, 100.0);
+    int uint8_dim = dim / 8;
+    uint64_t total_size = rows * uint8_dim;
+    uint8_t* ts = new uint8_t[total_size];
+    for (int i = 0; i < rows * uint8_dim; ++i) {
+        ts[i] = (uint8_t)distrib(rng);
+    }
+    auto ds = knowhere::GenDataSet(rows, dim, ts);
+    auto ptr = std::make_unique<size_t[]>(int(sqrt(rows)) + 2);
+    size_t i = 0;
+    while (true) {
+        if (i * i >= (size_t)rows) {
+            break;
+        }
+        ptr[i] = i * i;
+        i += 1;
+    }
+    ptr[i] = (size_t)rows;
+    const size_t* ptr_const = ptr.release();
+    ds->Set(knowhere::meta::EMB_LIST_OFFSET, ptr_const);
+    ds->SetIsOwner(true);
+    return ds;
+}
+
+inline std::vector<size_t>
+GenEmbListOffset(size_t rows, size_t each_el_len = 10) {
+    size_t num_el = (rows + each_el_len - 1) / each_el_len;
+    std::vector<size_t> lims(num_el + 1);
+    for (size_t i = 0; i < num_el; i += 1) {
+        lims[i] = i * each_el_len;
+    }
+    lims[num_el] = rows;
+    return lims;
+}

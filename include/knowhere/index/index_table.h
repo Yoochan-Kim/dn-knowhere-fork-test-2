@@ -64,9 +64,16 @@ static std::set<std::pair<std::string, VecType>> legal_knowhere_index = {
 
     // gpu index
     {IndexEnum::INDEX_GPU_BRUTEFORCE, VecType::VECTOR_FLOAT},
+    {IndexEnum::INDEX_GPU_BRUTEFORCE, VecType::VECTOR_FLOAT16},
     {IndexEnum::INDEX_GPU_IVFFLAT, VecType::VECTOR_FLOAT},
+    {IndexEnum::INDEX_GPU_IVFFLAT, VecType::VECTOR_FLOAT16},
+    {IndexEnum::INDEX_GPU_IVFFLAT, VecType::VECTOR_INT8},
     {IndexEnum::INDEX_GPU_IVFPQ, VecType::VECTOR_FLOAT},
+    {IndexEnum::INDEX_GPU_IVFPQ, VecType::VECTOR_FLOAT16},
+    {IndexEnum::INDEX_GPU_IVFPQ, VecType::VECTOR_INT8},
     {IndexEnum::INDEX_GPU_CAGRA, VecType::VECTOR_FLOAT},
+    {IndexEnum::INDEX_GPU_CAGRA, VecType::VECTOR_FLOAT16},
+    {IndexEnum::INDEX_GPU_CAGRA, VecType::VECTOR_INT8},
     {IndexEnum::INDEX_GPU_CAGRA, VecType::VECTOR_BINARY},
 
     // hnsw
@@ -74,6 +81,7 @@ static std::set<std::pair<std::string, VecType>> legal_knowhere_index = {
     {IndexEnum::INDEX_HNSW, VecType::VECTOR_FLOAT16},
     {IndexEnum::INDEX_HNSW, VecType::VECTOR_BFLOAT16},
     {IndexEnum::INDEX_HNSW, VecType::VECTOR_INT8},
+    {IndexEnum::INDEX_HNSW, VecType::VECTOR_BINARY},
 
     {IndexEnum::INDEX_HNSW_SQ, VecType::VECTOR_FLOAT},
     {IndexEnum::INDEX_HNSW_SQ, VecType::VECTOR_FLOAT16},
@@ -102,9 +110,16 @@ static std::set<std::pair<std::string, VecType>> legal_knowhere_index = {
     {IndexEnum::INDEX_DISKANN, VecType::VECTOR_FLOAT16},
     {IndexEnum::INDEX_DISKANN, VecType::VECTOR_BFLOAT16},
 
+    // aisaq
+    {IndexEnum::INDEX_AISAQ, VecType::VECTOR_FLOAT},
+    {IndexEnum::INDEX_AISAQ, VecType::VECTOR_FLOAT16},
+    {IndexEnum::INDEX_AISAQ, VecType::VECTOR_BFLOAT16},
+
     // sparse index
     {IndexEnum::INDEX_SPARSE_INVERTED_INDEX, VecType::VECTOR_SPARSE_FLOAT},
     {IndexEnum::INDEX_SPARSE_WAND, VecType::VECTOR_SPARSE_FLOAT},
+    //  minhash index
+    {IndexEnum::INDEX_MINHASH_LSH, VecType::VECTOR_BINARY},
 };
 
 static std::set<std::string> legal_support_mmap_knowhere_index = {
@@ -130,10 +145,19 @@ static std::set<std::string> legal_support_mmap_knowhere_index = {
     // sparse index
     IndexEnum::INDEX_SPARSE_INVERTED_INDEX,
     IndexEnum::INDEX_SPARSE_WAND,
-
 };
+
+static std::set<std::string> legal_support_emb_list_knowhere_index = {
+    IndexEnum::INDEX_HNSW,     IndexEnum::INDEX_HNSW_SQ,         IndexEnum::INDEX_HNSW_PQ,
+    IndexEnum::INDEX_HNSW_PRQ, IndexEnum::INDEX_FAISS_SCANN_DVR,
+#ifdef KNOWHERE_WITH_CARDINAL
+    IndexEnum::INDEX_DISKANN,
+#endif
+};
+
 KNOWHERE_SET_STATIC_GLOBAL_INDEX_TABLE(0, KNOWHERE_STATIC_INDEX, legal_knowhere_index)
 KNOWHERE_SET_STATIC_GLOBAL_INDEX_TABLE(1, KNOWHERE_SUPPORT_MMAP_INDEX, legal_support_mmap_knowhere_index)
+KNOWHERE_SET_STATIC_GLOBAL_INDEX_TABLE(2, KNOWHERE_SUPPORT_EMB_LIST_INDEX, legal_support_emb_list_knowhere_index)
 
 }  // namespace knowhere
 #endif /* INDEX_TABLE_H */

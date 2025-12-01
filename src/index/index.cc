@@ -13,11 +13,11 @@
 
 #include "fmt/format.h"
 #include "folly/futures/Future.h"
-#include "knowhere/comp/thread_pool.h"
 #include "knowhere/comp/time_recorder.h"
 #include "knowhere/dataset.h"
 #include "knowhere/expected.h"
 #include "knowhere/log.h"
+#include "knowhere/thread_pool.h"
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
 #include "knowhere/prometheus_client.h"
@@ -48,12 +48,12 @@ Index<T>::BuildAsync(const DataSetPtr dataset, const Json& json, const std::chro
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
         TimeRecorder rc("BuildAsync index ", 2);
-        auto res = this->node->BuildAsync(dataset, std::move(cfg), interrupt.get());
+        auto res = this->node->BulidAsyncEmbListIfNeed(dataset, std::move(cfg), interrupt.get());
         auto time = rc.ElapseFromBegin("done");
         time *= 0.000001;  // convert to s
         knowhere_build_latency.Observe(time);
 #else
-        auto res = this->node->BuildAsync(dataset, std::move(cfg), Interrupt.get());
+        auto res = this->node->BulidAsyncEmbListIfNeed(dataset, std::move(cfg), Interrupt.get());
 #endif
         return res;
     }));
@@ -78,12 +78,12 @@ Index<T>::Build(const DataSetPtr dataset, const Json& json, bool use_knowhere_bu
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
     TimeRecorder rc("Build index", 2);
-    auto res = this->node->Build(dataset, std::move(cfg), use_knowhere_build_pool);
+    auto res = this->node->BuildEmbListIfNeed(dataset, std::move(cfg), use_knowhere_build_pool);
     auto time = rc.ElapseFromBegin("done");
     time *= 0.000001;  // convert to s
     knowhere_build_latency.Observe(time);
 #else
-    auto res = this->node->Build(dataset, std::move(cfg), use_knowhere_build_pool);
+    auto res = this->node->BuildEmbListIfNeed(dataset, std::move(cfg), use_knowhere_build_pool);
 #endif
     return res;
 }
@@ -91,6 +91,12 @@ Index<T>::Build(const DataSetPtr dataset, const Json& json, bool use_knowhere_bu
 template <typename T>
 inline Status
 Index<T>::Train(const DataSetPtr dataset, const Json& json, bool use_knowhere_build_pool) {
+    bool is_emb_list = dataset->Get<const size_t*>(knowhere::meta::EMB_LIST_OFFSET) != nullptr;
+    if (is_emb_list) {
+        // should use Index::Build instead.
+        LOG_KNOWHERE_WARNING_ << "EmbList should use Index::Build instead.";
+        return Status::emb_list_inner_error;
+    }
     auto cfg = this->node->CreateConfig();
     std::string msg;
     RETURN_IF_ERROR(LoadConfig(cfg.get(), json, knowhere::TRAIN, "Train", &msg));
@@ -103,12 +109,13 @@ Index<T>::Add(const DataSetPtr dataset, const Json& json, bool use_knowhere_buil
     auto cfg = this->node->CreateConfig();
     std::string msg;
     RETURN_IF_ERROR(LoadConfig(cfg.get(), json, knowhere::TRAIN, "Add", &msg));
-    return this->node->Add(dataset, std::move(cfg), use_knowhere_build_pool);
+    return this->node->AddEmbListIfNeed(dataset, std::move(cfg), use_knowhere_build_pool);
 }
 
 template <typename T>
 inline expected<DataSetPtr>
-Index<T>::Search(const DataSetPtr dataset, const Json& json, const BitsetView& bitset_) const {
+Index<T>::Search(const DataSetPtr dataset, const Json& json, const BitsetView& bitset_,
+                 milvus::OpContext* op_context) const {
     auto cfg = this->node->CreateConfig();
     std::string msg;
     const Status load_status = LoadConfig(cfg.get(), json, knowhere::SEARCH, "Search", &msg);
@@ -126,7 +133,15 @@ Index<T>::Search(const DataSetPtr dataset, const Json& json, const BitsetView& b
         return expected<DataSetPtr>::Err(Status::invalid_args, msg);
     }
 
-    const auto bitset = BitsetView(bitset_.data(), bitset_.size(), bitset_.get_filtered_out_num_());
+    BitsetView bitset;
+    if (bitset_.count() == 0) {
+        // traverse bitset to get the filtered out num
+        auto filtered_out_num = bitset_.get_filtered_out_num_();
+        bitset = BitsetView(bitset_.data(), bitset_.size(), filtered_out_num);
+    } else {
+        // if bitset has filtered out num, use it
+        bitset = bitset_;
+    }
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
     const BaseConfig& b_cfg = static_cast<const BaseConfig&>(*cfg);
@@ -149,7 +164,7 @@ Index<T>::Search(const DataSetPtr dataset, const Json& json, const BitsetView& b
     TimeRecorder rc("Search");
     bool has_trace_id = b_cfg.trace_id.has_value();
     auto k = cfg->k.value();
-    auto res = this->node->Search(dataset, std::move(cfg), bitset);
+    auto res = this->node->SearchEmbListIfNeed(dataset, std::move(cfg), bitset, op_context);
     auto time = rc.ElapseFromBegin("done");
     time *= 0.001;  // convert to ms
     knowhere_search_latency.Observe(time);
@@ -161,7 +176,7 @@ Index<T>::Search(const DataSetPtr dataset, const Json& json, const BitsetView& b
     }
     // LCOV_EXCL_STOP
 #else
-    auto res = this->node->Search(dataset, std::move(cfg), bitset);
+    auto res = this->node->SearchEmbListIfNeed(dataset, std::move(cfg), bitset, op_context);
 #endif
     return res;
 }
@@ -169,7 +184,7 @@ Index<T>::Search(const DataSetPtr dataset, const Json& json, const BitsetView& b
 template <typename T>
 inline expected<std::vector<std::shared_ptr<IndexNode::iterator>>>
 Index<T>::AnnIterator(const DataSetPtr dataset, const Json& json, const BitsetView& bitset_,
-                      bool use_knowhere_search_pool) const {
+                      bool use_knowhere_search_pool, milvus::OpContext* op_context) const {
     auto cfg = this->node->CreateConfig();
     std::string msg;
     Status status = LoadConfig(cfg.get(), json, knowhere::ITERATOR, "Iterator", &msg);
@@ -192,19 +207,22 @@ Index<T>::AnnIterator(const DataSetPtr dataset, const Json& json, const BitsetVi
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
     // note that this time includes only the initial search phase of iterator.
     TimeRecorder rc("AnnIterator");
-    auto res = this->node->AnnIterator(dataset, std::move(cfg), bitset, use_knowhere_search_pool);
+    auto res =
+        this->node->AnnIteratorEmbListIfNeed(dataset, std::move(cfg), bitset, use_knowhere_search_pool, op_context);
     auto time = rc.ElapseFromBegin("done");
     time *= 0.001;  // convert to ms
     knowhere_search_latency.Observe(time);
 #else
-    auto res = this->node->AnnIterator(dataset, std::move(cfg), bitset, use_knowhere_search_pool);
+    auto res =
+        this->node->AnnIteratorEmbListIfNeed(dataset, std::move(cfg), bitset, use_knowhere_search_pool, op_context);
 #endif
     return res;
 }
 
 template <typename T>
 inline expected<DataSetPtr>
-Index<T>::RangeSearch(const DataSetPtr dataset, const Json& json, const BitsetView& bitset_) const {
+Index<T>::RangeSearch(const DataSetPtr dataset, const Json& json, const BitsetView& bitset_,
+                      milvus::OpContext* op_context) const {
     auto cfg = this->node->CreateConfig();
     std::string msg;
     auto status = LoadConfig(cfg.get(), json, knowhere::RANGE_SEARCH, "RangeSearch", &msg);
@@ -247,7 +265,7 @@ Index<T>::RangeSearch(const DataSetPtr dataset, const Json& json, const BitsetVi
 
     TimeRecorder rc("Range Search");
     bool has_trace_id = b_cfg.trace_id.has_value();
-    auto res = this->node->RangeSearch(dataset, std::move(cfg), bitset);
+    auto res = this->node->RangeSearchEmbListIfNeed(dataset, std::move(cfg), bitset, op_context);
     auto time = rc.ElapseFromBegin("done");
     time *= 0.001;  // convert to ms
     knowhere_range_search_latency.Observe(time);
@@ -258,15 +276,15 @@ Index<T>::RangeSearch(const DataSetPtr dataset, const Json& json, const BitsetVi
     }
     // LCOV_EXCL_STOP
 #else
-    auto res = this->node->RangeSearch(dataset, std::move(cfg), bitset);
+    auto res = this->node->RangeSearchEmbListIfNeed(dataset, std::move(cfg), bitset, op_context);
 #endif
     return res;
 }
 
 template <typename T>
 inline expected<DataSetPtr>
-Index<T>::GetVectorByIds(const DataSetPtr dataset) const {
-    return this->node->GetVectorByIds(dataset);
+Index<T>::GetVectorByIds(const DataSetPtr dataset, milvus::OpContext* op_context) const {
+    return this->node->GetVectorByIds(dataset, op_context);
 }
 
 template <typename T>
@@ -296,7 +314,7 @@ Index<T>::GetIndexMeta(const Json& json) const {
 template <typename T>
 inline Status
 Index<T>::Serialize(BinarySet& binset) const {
-    return this->node->Serialize(binset);
+    return this->node->SerializeEmbListIfNeed(binset);
 }
 
 template <typename T>
@@ -318,12 +336,12 @@ Index<T>::Deserialize(const BinarySet& binset, const Json& json) {
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
     TimeRecorder rc("Load index", 2);
-    res = this->node->Deserialize(binset, std::move(cfg));
+    res = this->node->DeserializeEmbListIfNeed(binset, std::move(cfg));
     auto time = rc.ElapseFromBegin("done");
     time *= 0.001;  // convert to ms
     knowhere_load_latency.Observe(time);
 #else
-    res = this->node->Deserialize(binset, std::move(cfg));
+    res = this->node->DeserializeEmbListIfNeed(binset, std::move(cfg));
 #endif
     return res;
 }
@@ -347,12 +365,12 @@ Index<T>::DeserializeFromFile(const std::string& filename, const Json& json) {
 
 #if defined(NOT_COMPILE_FOR_SWIG) && !defined(KNOWHERE_WITH_LIGHT)
     TimeRecorder rc("Load index from file", 2);
-    res = this->node->DeserializeFromFile(filename, std::move(cfg));
+    res = this->node->DeserializeFromFileIfNeed(filename, std::move(cfg));
     auto time = rc.ElapseFromBegin("done");
     time *= 0.001;  // convert to ms
     knowhere_load_latency.Observe(time);
 #else
-    res = this->node->DeserializeFromFile(filename, std::move(cfg));
+    res = this->node->DeserializeFromFileIfNeed(filename, std::move(cfg));
 #endif
     return res;
 }
@@ -379,6 +397,12 @@ template <typename T>
 inline std::string
 Index<T>::Type() const {
     return this->node->Type();
+}
+
+template <typename T>
+inline bool
+Index<T>::LoadIndexWithStream() const {
+    return this->node->LoadIndexWithStream();
 }
 
 template class Index<IndexNode>;

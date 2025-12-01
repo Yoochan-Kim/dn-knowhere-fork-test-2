@@ -14,6 +14,14 @@ set(COMMON_INCLUDE_DIRS
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
 )
 
+if(DEFINED FAISS_MILVUS_COMMON_INCLUDE_DIR AND FAISS_MILVUS_COMMON_INCLUDE_DIR)
+  list(APPEND COMMON_INCLUDE_DIRS $<BUILD_INTERFACE:${FAISS_MILVUS_COMMON_INCLUDE_DIR}>)
+endif()
+
+if(Boost_FOUND)
+  list(APPEND COMMON_INCLUDE_DIRS ${Boost_INCLUDE_DIRS})
+endif()
+
 if("${CMAKE_SYSTEM}" MATCHES "Linux")
   file(GLOB AVX2_CPP "*avx.cpp" "impl/*avx.cpp" "utils/*avx2.cpp")
   add_library(faiss_avx2 OBJECT ${AVX2_CPP})
@@ -45,6 +53,7 @@ if("${CMAKE_SYSTEM}" MATCHES "Linux")
   add_library(knowhere_utils STATIC ${KNOWHERE_UTILS_SRC})
 
   target_include_directories(knowhere_utils PUBLIC ${COMMON_INCLUDE_DIRS})
+  target_link_libraries(knowhere_utils PUBLIC Boost::boost xxHash::xxhash)
 
   set(SSE42_FLAGS "-msse4.2")
   set(SSE42_POPCNT_FLAGS "-msse4.2 -mpopcnt")

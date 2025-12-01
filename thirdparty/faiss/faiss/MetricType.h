@@ -43,6 +43,7 @@ enum MetricType {
     METRIC_NaNEuclidean = 24,
     /// abs(x | y): the distance to a hyperplane
     METRIC_ABS_INNER_PRODUCT = 25,
+    METRIC_MinHash_Jaccard = 26,
 };
 
 /// all vector indices are this type
@@ -51,8 +52,7 @@ using idx_t = int64_t;
 /// this function is used to distinguish between min and max indexes since
 /// we need to support similarity and dis-similarity metrics in a flexible way
 constexpr bool is_similarity_metric(MetricType metric_type) {
-    return ((metric_type == METRIC_INNER_PRODUCT) ||
-            (metric_type == METRIC_Jaccard));
+    return metric_type == METRIC_INNER_PRODUCT;
 }
 
 } // namespace faiss
