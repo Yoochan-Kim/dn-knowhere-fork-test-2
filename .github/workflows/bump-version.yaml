@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - dev
+  workflow_dispatch:
 
 env:
   USER_EMAIL: devops@dnotitia.com
@@ -22,27 +23,10 @@ jobs:
     if: github.repository == 'dnload/dnknowhere' && github.ref == 'refs/heads/dev' && !contains(github.event.head_commit.message, 'skip') && !contains(github.event.head_commit.message, 'Bump version')
     timeout-minutes: 5
     steps:
-      - name: Clean
-        run: |
-          sudo rm -rf ${{ github.workspace }}
-          mkdir -p ${{ github.workspace }}
-
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ secrets.GH_TOKEN }}
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-
-      - name: Install tools
-        run: |
-          pip install bump2version
-
-      - name: Add pip package to PATH
-        run: echo "$HOME/.local/bin" >> $GITHUB_PATH
 
       - name: Set git config
         uses: dnload/devops-actions/.github/actions/github_config@main
@@ -51,51 +35,7 @@ jobs:
           user_name: ${{ env.USER_NAME }}
           user_pat: ${{ secrets.GH_TOKEN }}
 
-      - name: Get version
-        run: |
-          VERSION=$(grep 'current_version =' .bumpversion.cfg | cut -d ' ' -f 3)
-          echo "CURRENT_VERSION=$VERSION" >> $GITHUB_ENV
-
-      - name: Get Next Version
-        id: semver
-        uses: ietf-tools/semver-action@v1
+      - name: Bump version
+        uses: dnload/devops-actions/.github/actions/bump-version@main
         with:
           token: ${{ secrets.GH_TOKEN }}
-          branch: dev
-          majorList: break
-          minorList: feat
-          patchList: fix, perf, docs, style, refactor, test, chore, ci
-          noVersionBumpBehavior: silent
-
-      - name: Bump version
-        if: steps.semver.outputs.bump != ''
-        id: version_info
-        run: |
-          NEW_VERSION=$(bump2version ${{ steps.semver.outputs.bump }} --no-commit --no-tag --list | grep new_version | sed -r 's/new_version=(.*)/\1/')
-          echo "NEW_VERSION=$NEW_VERSION" >> $GITHUB_ENV
-          echo "$NEW_VERSION"
-          git tag v$NEW_VERSION
-
-      - name: Generate CHANGELOG.md
-        if: steps.semver.outputs.bump != '' && env.NEW_VERSION != ''
-        uses: orhun/git-cliff-action@v4.2.0
-        id: git-cliff
-        with:
-          config: ".cliff.toml"
-          args: --verbose
-        env:
-          OUTPUT: CHANGELOG.md
-
-      - name: Print the changelog
-        if: steps.semver.outputs.bump != '' && env.NEW_VERSION != ''
-        run: cat "${{ steps.git-cliff.outputs.changelog }}"
-
-      - name: Commit changes
-        if: steps.semver.outputs.bump != '' && env.NEW_VERSION != ''
-        run: |
-          git add .bumpversion.cfg CHANGELOG.md config/version.h
-          git commit -m "Bump version: $CURRENT_VERSION to $NEW_VERSION"
-          git push
-          git tag -d v$NEW_VERSION
-          git tag v$NEW_VERSION
-          git push origin v$NEW_VERSION
