@@ -2,6 +2,6 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define VERSION "0.39.2"
+#define VERSION "0.39.3"
 
 #endif // VERSION_H
