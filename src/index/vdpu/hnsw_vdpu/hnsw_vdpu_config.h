@@ -18,7 +18,7 @@ class FaissVdpuHnswConfig : public BaseHnswConfig {
         VDPU_CONFIG_DECLARE
         KNOWHERE_CONFIG_DECLARE_FIELD(use_all_candidates_for_search)
             .description("Use all candidates for search")
-            .set_default(false)
+            .set_default(true)
             .for_search();
         KNOWHERE_CONFIG_DECLARE_FIELD(use_minimum_index_of_neighbors)
             .description("Use minimum index of neighbors for search")

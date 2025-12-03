@@ -4,7 +4,7 @@ auto vdpu_hnsw_config = [](knowhere::Json& conf) {
     conf[knowhere::indexparam::HNSW_M] = 32;
     conf[knowhere::indexparam::EFCONSTRUCTION] = 50;
     conf[knowhere::indexparam::EF] = 100;
-    conf[knowhere::indexparam::USE_ALL_CANDIDATES_FOR_SEARCH] = false;
+    conf[knowhere::indexparam::USE_ALL_CANDIDATES_FOR_SEARCH] = true;
     conf[knowhere::indexparam::USE_MINIMUM_INDEX_OF_NEIGHBORS] = false;
     conf[knowhere::indexparam::MINIMUM_COUNT] = 1000;
 };

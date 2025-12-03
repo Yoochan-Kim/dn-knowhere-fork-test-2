@@ -18,7 +18,7 @@ struct DistanceComputer;
 
 struct SearchParametersHnswVdpu : knowhere::SearchParametersHNSWWrapper {
     size_t k = 1;
-    bool use_all_candidates_for_search = false;
+    bool use_all_candidates_for_search = true;
     bool use_minimum_index_of_neighbors = false;
     size_t minimum_count = 1000;
 };
