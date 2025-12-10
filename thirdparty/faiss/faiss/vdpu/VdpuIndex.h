@@ -132,7 +132,6 @@ class VdpuIndex : public BaseIndex {
         vdpu_max_capacity_ = vdpu_max_capacity;
 
         if (!is_owner) {
-            FAISS_THROW_IF_MSG(shared_vdpu.expired(), "VDPU reference is invalid");
             vdpu_ = shared_vdpu;
         }
 
@@ -150,11 +149,7 @@ class VdpuIndex : public BaseIndex {
         FAISS_THROW_IF_MSG(!is_vdpu_capacity_available(n, actual_start_idx), "VDPU capacity exceeded");
 
         const std::size_t vdpu_start_idx = vdpu_offset_ + actual_start_idx;
-        try {
-            get_vdpu_ptr()->write_multiple_vectors(n, this->d, x, vdpu_start_idx);
-        } catch (const std::exception& e) {
-            FAISS_THROW_MSG("Failed to add vectors to VDPU memory: " + std::string(e.what()));
-        }
+        get_vdpu_ptr()->write_multiple_vectors(n, this->d, x, vdpu_start_idx);
     }
 
     VdpuConfig get_vdpu_config() const {
@@ -294,20 +289,12 @@ class VdpuIndex : public BaseIndex {
 
     void init_vdpu_engine() {
         // Check available FPGA cards
-        if (auto available_fpga = check_available_fpga_cards(); available_fpga.empty()) {
-            std::cout << "[DEBUG][Warning] No VDPU cards available\n";
-            return;
-        }
+        check_available_fpga_cards();
 
         // Initialize VDPU interface
-        ::vdpu::IVDPU* raw_vdpu = nullptr;
-        try {
-            raw_vdpu = vdpu_config_.vdpu_card_index.empty()
-                ? &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_sw_reset)
-                : &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_card_index, vdpu_config_.vdpu_sw_reset);
-        } catch (const std::system_error& e) {
-            FAISS_THROW_MSG("Failed to get VDPU instance: " + std::string(e.what()));
-        }
+        ::vdpu::IVDPU* raw_vdpu = vdpu_config_.vdpu_card_index.empty()
+            ? &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_sw_reset)
+            : &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_card_index, vdpu_config_.vdpu_sw_reset);
 
         // TODO(taejun): IVDPU will support RAII pattern when IPC is applied
         // Use make_shared when VdpuDeleter is removed
@@ -329,29 +316,14 @@ class VdpuIndex : public BaseIndex {
         std::cout << "[DEBUG] VDPU initialized successfully.\n";
     }
 
-    std::vector<size_t> check_available_fpga_cards() {
-        std::vector<size_t> available_fpga;
-        try {
-            available_fpga = ::vdpu::IVDPU::list_available_fpga();
-        } catch (const std::exception& e) {
-            vdpu_ = std::shared_ptr<::vdpu::IVDPU>();
-            FAISS_THROW_MSG(
-                    "Failed to list available FPGA cards: " +
-                    std::string(e.what()));
-        }
+    void check_available_fpga_cards() {
+        std::vector<size_t> available_fpga = ::vdpu::IVDPU::list_available_fpga();
 
         for (auto target_vdpu_index : vdpu_config_.vdpu_card_index) {
-            if (std::find(
-                        available_fpga.begin(),
-                        available_fpga.end(),
-                        target_vdpu_index) == available_fpga.end()) {
-                FAISS_THROW_MSG(
-                        "VDPU card " + std::to_string(target_vdpu_index) +
-                        " is not available.");
+            if (std::find(available_fpga.begin(), available_fpga.end(), target_vdpu_index) == available_fpga.end()) {
+                FAISS_THROW_MSG("VDPU card " + std::to_string(target_vdpu_index) + " is not available.");
             }
         }
-
-        return available_fpga;
     }
 
     std::string get_supported_dimensions_string() const {
