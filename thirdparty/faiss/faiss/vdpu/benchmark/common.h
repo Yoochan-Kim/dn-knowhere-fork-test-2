@@ -31,6 +31,37 @@ struct BenchmarkResult {
 };
 
 /**
+ * @brief Common benchmark options used by all benchmark types.
+ */
+struct CommonBenchmarkOptions {
+    // Dataset paths
+    std::string base_vectors_path;
+    std::string query_vectors_path;
+    std::string ground_truth_path;
+
+    // Index configuration
+    int dimension = 0;
+    std::string metric = "L2";
+    int k = 10;
+
+    // VDPU configuration (optional)
+    int vdpu_min_idset_size = 32;
+    bool vdpu_sw_reset = false;
+
+    // Benchmark execution parameters
+    int num_queries = 0;
+    int warmup = 0;
+    int batch_size = 1;
+    int concurrency = 1;
+    double duration_sec = 10.0;
+    bool verbose = false;
+
+    // Index caching
+    bool use_index_cache = false;
+    std::string index_cache_path;
+};
+
+/**
  * @brief Result from a single worker thread in multithreaded benchmark.
  */
 struct WorkerResult {
@@ -109,25 +140,21 @@ inline double benchmark_search_core(
  * @param index Index to benchmark (must be already built or loaded)
  * @param dataset Benchmark dataset containing query vectors
  * @param ground_truth Ground truth labels for recall computation
- * @param topk Number of neighbors to retrieve in search
- * @param batch_size Number of queries per batch (1=single query, 0=full batch)
- * @param concurrency Number of concurrent worker threads (1=single-threaded)
- * @param duration_sec Duration in seconds for benchmark execution (must be > 0)
- * @param warmup_iterations Number of warmup runs before benchmark
- * @param verbose If true, print per-batch latencies
- * @param skip_build If true, skip index building
+ * @param options Common benchmark options containing execution parameters
  * @return BenchmarkResult containing recall, QPS, and latency percentiles
  */
 inline BenchmarkResult run_benchmark(
         faiss::Index& index,
         const rt_utils::BenchmarkDataset<float>& dataset,
         const std::vector<faiss::idx_t>& ground_truth,
-        size_t topk,
-        size_t batch_size = 1,
-        size_t concurrency = 1,
-        double duration_sec = 10.0,
-        size_t warmup_iterations = 0,
-        bool verbose = false) {
+        const CommonBenchmarkOptions& options) {
+
+    size_t topk = options.k;
+    size_t batch_size = options.batch_size;
+    size_t concurrency = options.concurrency;
+    double duration_sec = options.duration_sec;
+    size_t warmup_iterations = options.warmup;
+    bool verbose = options.verbose;
 
     size_t num_queries = dataset.num_queries;
     if (batch_size == 0) {
@@ -289,45 +316,33 @@ inline BenchmarkResult run_benchmark(
 
 /**
  * @brief Load and validate benchmark dataset from files.
- * @param base_path Path to base vectors file
- * @param query_path Path to query vectors file
- * @param gt_path Path to ground truth labels file
- * @param expected_dimension Expected dimensionality of vectors
- * @param metric Distance metric ("L2" or "IP")
- * @param k Top-k value for ground truth
- * @param num_queries_limit Limit number of queries (0 = no limit)
+ * @param options Common benchmark options containing paths and parameters
  * @param dataset Output: loaded benchmark dataset
  * @param ground_truth Output: ground truth labels converted to idx_t
  * @param metric_type Output: Faiss metric type enum
  * @return true if successful, false if load or validation fails
  */
 inline bool prepare_benchmark_dataset(
-        const std::string& base_path,
-        const std::string& query_path,
-        const std::string& gt_path,
-        int expected_dimension,
-        const std::string& metric,
-        int k,
-        int num_queries_limit,
+        const CommonBenchmarkOptions& options,
         rt_utils::BenchmarkDataset<float>& dataset,
         std::vector<faiss::idx_t>& ground_truth,
         faiss::MetricType& metric_type) {
 
     if (!rt_utils::load_benchmark_dataset<float>(
-            base_path, query_path, gt_path,
-            dataset, k, num_queries_limit)) {
+            options.base_vectors_path, options.query_vectors_path, options.ground_truth_path,
+            dataset, options.k, options.num_queries)) {
         return false;
     }
 
     ground_truth.assign(dataset.ground_truth.begin(), dataset.ground_truth.end());
 
-    if (dataset.dimension != expected_dimension) {
-        std::cerr << "Dimension mismatch: expected=" << expected_dimension
+    if (dataset.dimension != options.dimension) {
+        std::cerr << "Dimension mismatch: expected=" << options.dimension
                   << ", actual=" << dataset.dimension << std::endl;
         return false;
     }
 
-    metric_type = (metric == "L2") ? faiss::METRIC_L2 : faiss::METRIC_INNER_PRODUCT;
+    metric_type = (options.metric == "L2") ? faiss::METRIC_L2 : faiss::METRIC_INNER_PRODUCT;
 
     return true;
 }
@@ -360,25 +375,22 @@ inline void add_benchmark_result(
 
 /**
  * @brief Try to load cached index if caching is enabled.
- * @param use_cache Whether to attempt loading from cache
- * @param cached_path Path to the cache file
+ * @param options Common benchmark options containing cache settings
  * @return Pointer to loaded index if successful and use_cache=true, nullptr otherwise (caller owns the pointer)
  */
-inline faiss::Index* try_load_cached_index(
-        bool use_cache,
-        const std::string& cached_path) {
-    if (!use_cache) {
+inline faiss::Index* try_load_cached_index(const CommonBenchmarkOptions& options) {
+    if (!options.use_index_cache) {
         return nullptr;
     }
 
     faiss::Index* index = nullptr;
     try {
-        index = faiss::read_index(cached_path.c_str());
+        index = faiss::read_index(options.index_cache_path.c_str());
     } catch (const std::exception& e) {
         std::cerr << "Exception while loading index: " << e.what() << std::endl;
         return nullptr;
     }
-    std::cout << "Index loaded: " << cached_path << " (build skipped)" << std::endl;
+    std::cout << "Index loaded: " << options.index_cache_path << " (build skipped)" << std::endl;
     return index;
 }
 
@@ -400,17 +412,15 @@ inline void try_save_index(const faiss::Index* index, const std::string& path) {
  * @brief Build index and optionally save to cache file.
  * @param index Index to build
  * @param dataset Benchmark dataset containing base vectors
+ * @param options Common benchmark options containing cache settings
  * @param build_time_sec Output: total time in seconds for build
- * @param use_index_cache Enable index cache saving
- * @param index_cache_path Path to save index cache
  * @return true if successful, false otherwise
  */
 inline bool build_and_save_index(
         faiss::Index& index,
         const rt_utils::BenchmarkDataset<float>& dataset,
-        double& build_time_sec,
-        bool use_index_cache = false,
-        const std::string& index_cache_path = "") {
+        const CommonBenchmarkOptions& options,
+        double& build_time_sec) {
 
     std::cout << "Building index..." << std::endl;
     if (!build_index(index, dataset.num_base, dataset.base_vectors, build_time_sec)) {
@@ -420,11 +430,51 @@ inline bool build_and_save_index(
     std::cout << "Index build complete (" << build_time_sec << " seconds)" << std::endl;
 
     // Save index cache if requested
-    if (use_index_cache && !index_cache_path.empty()) {
-        try_save_index(&index, index_cache_path);
+    if (options.use_index_cache && !options.index_cache_path.empty()) {
+        try_save_index(&index, options.index_cache_path);
     }
 
     return true;
+}
+
+/**
+ * @brief Add common benchmark CLI options to input parser.
+ * @param input BenchmarkInput parser to add options to
+ * @param options Common benchmark options struct
+ * @param enable_vdpu_options Whether to enable VDPU-specific options (default: false)
+ */
+inline void add_common_benchmark_options(
+        rt_utils::BenchmarkInput& input,
+        CommonBenchmarkOptions& options,
+        bool enable_vdpu_options = false) {
+
+    // Dataset paths
+    input.add_option("--base_vectors_path", options.base_vectors_path, "Path to base vectors file")->required()->check(rt_utils::ExistingFile);
+    input.add_option("--query_vectors_path", options.query_vectors_path, "Path to query vectors file")->required()->check(rt_utils::ExistingFile);
+    input.add_option("--ground_truth_path", options.ground_truth_path, "Path to ground truth file")->required()->check(rt_utils::ExistingFile);
+
+    // Index configuration
+    input.add_option("--dimension", options.dimension, "Vector dimension")->required()->check(rt_utils::PositiveNumber);
+    input.add_option("--metric", options.metric, "Distance metric (L2 or IP)")->check(rt_utils::IsMember({"L2", "IP"}));
+    input.add_option("--k", options.k, "Top-k neighbors to search")->check(rt_utils::PositiveNumber);
+
+    // VDPU configuration (optional)
+    if (enable_vdpu_options) {
+        input.add_option("--vdpu_min_idset_size", options.vdpu_min_idset_size, "VDPU minimum ID set size")->check(rt_utils::PositiveNumber);
+        input.add_option("--vdpu_sw_reset", options.vdpu_sw_reset, "VDPU software reset");
+    }
+
+    // Benchmark execution parameters
+    input.add_option("--num_queries", options.num_queries, "Number of queries to run (0 for all)")->check(rt_utils::NonNegativeNumber);
+    input.add_option("--warmup", options.warmup, "Number of warmup iterations")->check(rt_utils::NonNegativeNumber);
+    input.add_option("--batch_size", options.batch_size, "Batch size for queries (1=single, 0=full batch)")->check(rt_utils::NonNegativeNumber);
+    input.add_option("--concurrency", options.concurrency, "Number of concurrent worker threads")->check(rt_utils::PositiveNumber);
+    input.add_option("--duration_sec", options.duration_sec, "Duration in seconds for benchmark execution")->check(rt_utils::PositiveNumber);
+    input.add_option("--verbose", options.verbose, "Verbose output");
+
+    // Index caching
+    input.add_option("--use_index_cache", options.use_index_cache, "Enable index caching (save/load pre-built index)");
+    input.add_option("--index_cache_path", options.index_cache_path, "Path to index cache file");
 }
 
 } // namespace faiss::vdpu

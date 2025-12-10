@@ -5,64 +5,18 @@
 int main(int argc, char** argv) {
     rt_utils::BenchmarkInput input("VdpuIndexHNSW Benchmark", "bench_vdpu_hnsw");
 
-    std::string base_vectors_path;
-    std::string query_vectors_path;
-    std::string ground_truth_path;
+    faiss::vdpu::CommonBenchmarkOptions common_opts;
+    common_opts.index_cache_path = "./vdpu_hnsw_index_cache.index";
 
-    int dimension = 0;
-    int M = 64;
-    std::string metric = "L2";
-    int ef_construction = 200;
+    faiss::vdpu::HnswBenchmarkOptions hnsw_opts;
+    hnsw_opts.graph_cache_path = "./hnsw_graph_cache.graph";
 
-    int k = 10;
-    int ef_search = 200;
-    int upper_beam = 1;
-
-    int vdpu_min_idset_size = 32;
-    bool vdpu_sw_reset = false;
-
-    int num_queries = 0;
-    int warmup = 0;
-    int batch_size = 1;
-    int concurrency = 1;
-    double duration_sec = 10.0;
-    bool verbose = false;
-    bool use_index_cache = false;
-    std::string index_cache_path = "./vdpu_hnsw_index_cache.index";
-    bool use_graph_cache = false;
-    std::string graph_cache_path = "./hnsw_graph_cache.graph";
-
-    input.add_option("--base_vectors_path", base_vectors_path, "Path to base vectors file")->required()->check(rt_utils::ExistingFile);
-    input.add_option("--query_vectors_path", query_vectors_path, "Path to query vectors file")->required()->check(rt_utils::ExistingFile);
-    input.add_option("--ground_truth_path", ground_truth_path, "Path to ground truth file")->required()->check(rt_utils::ExistingFile);
-
-    input.add_option("--dimension", dimension, "Vector dimension")->required()->check(rt_utils::PositiveNumber);
-    input.add_option("--metric", metric, "Distance metric (L2 or IP)")->check(rt_utils::IsMember({"L2", "IP"}));
-    input.add_option("--k", k, "Top-k neighbors to search")->check(rt_utils::PositiveNumber);
-
-    input.add_option("--M", M, "HNSW M parameter")->check(rt_utils::PositiveNumber);
-    input.add_option("--ef_construction", ef_construction, "HNSW efConstruction parameter")->check(rt_utils::PositiveNumber);
-    input.add_option("--ef_search", ef_search, "HNSW efSearch parameter")->check(rt_utils::PositiveNumber);
-    input.add_option("--upper_beam", upper_beam, "HNSW upper beam parameter")->check(rt_utils::PositiveNumber);
-
-    input.add_option("--vdpu_min_idset_size", vdpu_min_idset_size, "VDPU minimum ID set size")->check(rt_utils::PositiveNumber);
-    input.add_option("--vdpu_sw_reset", vdpu_sw_reset, "VDPU software reset");
-
-    input.add_option("--num_queries", num_queries, "Number of queries to run (0 for all)")->check(rt_utils::NonNegativeNumber);
-    input.add_option("--warmup", warmup, "Number of warmup iterations")->check(rt_utils::NonNegativeNumber);
-    input.add_option("--batch_size", batch_size, "Batch size for queries (1=single, 0=full batch)")->check(rt_utils::NonNegativeNumber);
-    input.add_option("--concurrency", concurrency, "Number of concurrent worker threads")->check(rt_utils::PositiveNumber);
-    input.add_option("--duration_sec", duration_sec, "Duration in seconds for benchmark execution")->check(rt_utils::PositiveNumber);
-    input.add_option("--verbose", verbose, "Verbose output");
-    input.add_option("--use_index_cache", use_index_cache, "Enable index caching (save/load pre-built index)");
-    input.add_option("--index_cache_path", index_cache_path, "Path to index cache file (default: ./vdpu_hnsw_index_cache.index)");
-    input.add_option("--use_graph_cache", use_graph_cache, "Enable graph caching (save/load pre-built HNSW graph)");
-    input.add_option("--graph_cache_path", graph_cache_path, "Path to graph cache file (default: ./hnsw_graph_cache.graph)");
+    faiss::vdpu::add_common_benchmark_options(input, common_opts, true);
+    faiss::vdpu::add_hnsw_options(input, hnsw_opts);
 
     BENCHMARK_INPUT_PARSE(input, argc, argv);
 
-    if (use_index_cache && use_graph_cache) {
-        std::cerr << "Error: --use_index_cache and --use_graph_cache cannot be used simultaneously" << std::endl;
+    if (!faiss::vdpu::validate_cache_options(common_opts, hnsw_opts)) {
         return 1;
     }
 
@@ -70,32 +24,28 @@ int main(int argc, char** argv) {
     std::vector<faiss::idx_t> ground_truth;
     faiss::MetricType metric_type;
 
-    if (!faiss::vdpu::prepare_benchmark_dataset(
-                base_vectors_path, query_vectors_path, ground_truth_path,
-                dimension, metric, k, num_queries,
-                dataset, ground_truth, metric_type)) {
+    if (!faiss::vdpu::prepare_benchmark_dataset(common_opts, dataset, ground_truth, metric_type)) {
         return 1;
     }
 
     rt_utils::BenchmarkOutput output;
 
-    std::unique_ptr<faiss::Index> index(
-        faiss::vdpu::try_load_cached_index(use_index_cache, index_cache_path));
+    std::unique_ptr<faiss::Index> index(faiss::vdpu::try_load_cached_index(common_opts));
     bool skip_build = (index != nullptr);
 
     bool graph_loaded = false;
     if (!index) {
         faiss::vdpu::VdpuConfig vdpu_config;
-        vdpu_config.vdpu_min_idset_size = vdpu_min_idset_size;
-        vdpu_config.vdpu_sw_reset = vdpu_sw_reset;
+        vdpu_config.vdpu_min_idset_size = common_opts.vdpu_min_idset_size;
+        vdpu_config.vdpu_sw_reset = common_opts.vdpu_sw_reset;
 
-        auto vdpu_index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(dataset.dimension, M, metric_type, vdpu_config);
-        vdpu_index->hnsw.efConstruction = ef_construction;
-        vdpu_index->hnsw.efSearch = ef_search;
-        vdpu_index->hnsw.upper_beam = upper_beam;
+        auto vdpu_index = std::make_unique<faiss::vdpu::VdpuIndexHNSW>(dataset.dimension, hnsw_opts.M, metric_type, vdpu_config);
+        vdpu_index->hnsw.efConstruction = hnsw_opts.ef_construction;
+        vdpu_index->hnsw.efSearch = hnsw_opts.ef_search;
+        vdpu_index->hnsw.upper_beam = hnsw_opts.upper_beam;
 
-        if (use_graph_cache) {
-            graph_loaded = faiss::vdpu::load_hnsw_graph(*vdpu_index, graph_cache_path,
+        if (hnsw_opts.use_graph_cache) {
+            graph_loaded = faiss::vdpu::load_hnsw_graph(*vdpu_index, hnsw_opts.graph_cache_path,
                                                          dataset.base_vectors.data(),
                                                          dataset.num_base);
         }
@@ -106,22 +56,19 @@ int main(int argc, char** argv) {
 
     if (!skip_build) {
         double build_time = 0.0;
-        if (!faiss::vdpu::build_and_save_index(*index, dataset, build_time,
-                                                use_index_cache, index_cache_path)) {
+        if (!faiss::vdpu::build_and_save_index(*index, dataset, common_opts, build_time)) {
             return 1;
         }
     }
 
-    if (use_graph_cache && !skip_build) {
+    if (hnsw_opts.use_graph_cache && !skip_build) {
         auto* vdpu_index = dynamic_cast<faiss::vdpu::VdpuIndexHNSW*>(index.get());
         if (vdpu_index) {
-            faiss::vdpu::save_hnsw_graph(*vdpu_index, graph_cache_path);
+            faiss::vdpu::save_hnsw_graph(*vdpu_index, hnsw_opts.graph_cache_path);
         }
     }
 
-    auto result = faiss::vdpu::run_benchmark(
-        *index, dataset, ground_truth, k,
-        batch_size, concurrency, duration_sec, warmup, verbose);
+    auto result = faiss::vdpu::run_benchmark(*index, dataset, ground_truth, common_opts);
     faiss::vdpu::add_benchmark_result(output, result);
 
     output.print();

@@ -8,12 +8,29 @@
 #include <iostream>
 #include <string>
 #include <cstring>
+#include <rt_utils/benchmark_utils.h>
 
 namespace faiss::vdpu {
+
+struct CommonBenchmarkOptions;
 
 // Constants
 constexpr uint32_t HNSW_GRAPH_MAGIC = 0x484E5357;  // "HNSW" in hex
 constexpr uint32_t HNSW_GRAPH_VERSION = 1;
+
+/**
+ * @brief HNSW-specific benchmark options.
+ */
+struct HnswBenchmarkOptions {
+    int M = 64;
+    int ef_construction = 200;
+    int ef_search = 200;
+    int upper_beam = 1;
+
+    // Graph caching
+    bool use_graph_cache = false;
+    std::string graph_cache_path;
+};
 
 // Helper functions for binary I/O
 template<typename T>
@@ -280,6 +297,39 @@ inline bool load_hnsw_graph(faiss::IndexHNSW& index,
         std::cerr << "Exception while loading HNSW graph: " << e.what() << std::endl;
         return false;
     }
+}
+
+/**
+ * @brief Add HNSW-specific CLI options to input parser.
+ * @param input BenchmarkInput parser to add options to
+ * @param options HNSW benchmark options struct
+ */
+inline void add_hnsw_options(
+        rt_utils::BenchmarkInput& input,
+        HnswBenchmarkOptions& options) {
+
+    input.add_option("--M", options.M, "HNSW M parameter")->check(rt_utils::PositiveNumber);
+    input.add_option("--ef_construction", options.ef_construction, "HNSW efConstruction parameter")->check(rt_utils::PositiveNumber);
+    input.add_option("--ef_search", options.ef_search, "HNSW efSearch parameter")->check(rt_utils::PositiveNumber);
+    input.add_option("--upper_beam", options.upper_beam, "HNSW upper beam parameter")->check(rt_utils::PositiveNumber);
+    input.add_option("--use_graph_cache", options.use_graph_cache, "Enable graph caching (save/load pre-built HNSW graph)");
+    input.add_option("--graph_cache_path", options.graph_cache_path, "Path to graph cache file");
+}
+
+/**
+ * @brief Validate that index_cache and graph_cache are not used simultaneously.
+ * @param common_opts Common benchmark options
+ * @param hnsw_opts HNSW benchmark options
+ * @return true if validation passes (not both enabled), false otherwise
+ */
+inline bool validate_cache_options(
+        const CommonBenchmarkOptions& common_opts,
+        const HnswBenchmarkOptions& hnsw_opts) {
+    if (common_opts.use_index_cache && hnsw_opts.use_graph_cache) {
+        std::cerr << "Error: --use_index_cache and --use_graph_cache cannot be used simultaneously" << std::endl;
+        return false;
+    }
+    return true;
 }
 
 } // namespace faiss::vdpu
