@@ -1,0 +1,63 @@
+name: SonarQube PR Analysis
+run-name: "${{github.triggering_actor}} - ${{ github.event_name }} - SonarQube Analysis"
+
+on:
+  pull_request:
+    branches: [main, dev]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  checks: write
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  USER_EMAIL: devops@dnotitia.com
+  USER_NAME: devops-dn
+
+jobs:
+  SonarQube:
+    name: SonarQube Scan
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere' && !contains(github.event.pull_request.title, 'skip')
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: Analysis SonarQube
+        uses: dnload/devops-actions/.github/actions/sonarqube-analysis@main
+        with:
+          sonar_host_url: ${{ secrets.SONAR_HOST_URL }}
+          sonar_token: ${{ secrets.SONAR_TOKEN }}
+          sonar_project_key: dnknowhere
+          sonar_project_name: dnknowhere
+          analysis_sources: ${{ vars.ANALYSIS_SOURCE_PATH}}
+          workspace_build_path: ${{ vars.WORKSPACE_BUILD_PATH }}
+          is_build_wrapper: true
+          build_command: ${{ vars.BUILD_COMMAND }}
+          bw_output_path: ${{ vars.SONAR_BWOUTPUT_PATH }}
+          sonar_exclusions: ${{ vars.SONARQUBE_EXCLUSION }}
+          sonar_coverage_exclusions: ${{ vars.SONARQUBE_COVERAGE_EXCLUSION }}
+          sonar_llvm_cov_report_path: ${{ vars.SONARQUBE_LLVM_COVERAGE_PATH }}
+          sonar_quality_gate: true
+          project_base_dir: ${{ vars.PROJECT_BASE_DIR }}
+
+      - name: Comment SonarQube Link
+        uses: JoseThen/comment-pr@v1.2.0
+        if: always()
+        with:
+          comment: "SonarQube PR Link: http://sonar.rt.dnotitia.ai/dashboard?id=dnknowhere&pullRequest=${{ github.event.pull_request.number }}"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
