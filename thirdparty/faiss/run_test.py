@@ -121,23 +121,6 @@ def reset_dirs():
     if os.path.exists('coverage'):
         subprocess.run('rm -rf coverage', shell=True, check=True)
 
-def remove_branch_coverage_from_xml(input_file, output_file):
-    """Remove branch coverage attributes from SonarQube XML to create line-only coverage report."""
-    import xml.etree.ElementTree as ET
-    
-    tree = ET.parse(input_file)
-    root = tree.getroot()
-    
-    # Remove branchesToCover and coveredBranches attributes from all lineToCover elements
-    for line in root.iter('lineToCover'):
-        if 'branchesToCover' in line.attrib:
-            del line.attrib['branchesToCover']
-        if 'coveredBranches' in line.attrib:
-            del line.attrib['coveredBranches']
-    
-    tree.write(output_file, encoding='UTF-8', xml_declaration=True)
-    print(f"  Created line-only XML: {output_file}")
-
 def run_coverage():
     ignore_regex = ".*test.*"
     print('Run Test Coverage')
@@ -171,12 +154,7 @@ def run_coverage():
         '--output=coverage/coverage.xml'
     ], check=True)
     
-    # Remove branch coverage data to show line coverage only
-    print("Removing branch coverage data from XML...")
-    remove_branch_coverage_from_xml('coverage/coverage.xml', 'coverage/coverage.xml')
-    
     print("Coverage reports generated in coverage/ directory")
-    print("  - coverage.xml: Line coverage only (for SonarQube)")
 
 
 def parse_argument():
