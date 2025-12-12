@@ -58,7 +58,7 @@ def check_build_options(args):
 
     if args.coverage:
         if not args.vdpu_mockup or not args.test:
-            raise RuntimeError("--coverage compile option must be used with --build and --vdpu_mockup")
+            raise RuntimeError("--coverage compile option must be used with --build and --vdpu_mockup and --test")
 
 def run_ctest(args):
     cwd = os.getcwd()
