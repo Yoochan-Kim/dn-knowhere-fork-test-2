@@ -131,6 +131,7 @@ def run_coverage():
     # Common gcovr options
     common_options = [
         'gcovr',
+        '--merge-lines',
         '--root=.',
         '--filter=faiss/vdpu/.*',
         '--exclude=' + ignore_regex,
