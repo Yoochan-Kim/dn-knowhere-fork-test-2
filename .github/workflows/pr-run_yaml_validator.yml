@@ -6,7 +6,7 @@ on:
     types: [opened, reopened, synchronize]
     paths:
       - 'thirdparty/faiss/faiss/vdpu/benchmark/**/*.yaml'
-      - 'thirdparty/faiss/faiss/vdpu/benchmark/*.yml'
+      - 'thirdparty/faiss/faiss/vdpu/benchmark/**/*.yml'
 
 permissions: write-all
 
