@@ -13,8 +13,8 @@ env:
 
 jobs:
   test:
-    runs-on: cwkim-dnknowhere-runner-ubuntu-24-04
-    # if: github.repository == 'dnload/dnknowhere'
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    if: github.repository == 'dnload/dnknowhere'
     timeout-minutes: 60
     strategy:
       matrix:
