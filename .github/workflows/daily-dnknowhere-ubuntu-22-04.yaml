@@ -17,9 +17,8 @@ jobs:
     if: github.repository == 'dnload/dnknowhere'
     strategy:
       matrix:
-        test_type:
-          - "vdpu"
-          - "knowhere"
+        test_type: ["vdpu", "knowhere"]
+      fail-fast: false
     timeout-minutes: 60
 
     steps:

@@ -13,12 +13,13 @@ env:
 
 jobs:
   test:
-    runs-on: dnknowhere-runner-ubuntu-24-04
-    if: github.repository == 'dnload/dnknowhere'
+    runs-on: cwkim-dnknowhere-runner-ubuntu-24-04
+    # if: github.repository == 'dnload/dnknowhere'
     timeout-minutes: 60
     strategy:
       matrix:
         test_type: ["vdpu", "knowhere"]
+      fail-fast: false
     steps:
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
