@@ -16,13 +16,15 @@ jobs:
     runs-on: dnknowhere-runner-ubuntu-24-04
     if: github.repository == 'dnload/dnknowhere'
     timeout-minutes: 60
-
+    strategy:
+      matrix:
+        test_type: ["vdpu", "knowhere"]
     steps:
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
         uses: dnload/devops-actions/.github/actions/register_test_report@main
         with:
-          title: "dnknowhere - Unit Test & VDPUMockup"
+          title: "dnknowhere - Test type: ${{ matrix.test_type }} & vdpu_mockup"
           subtitle: "(ubuntu 24.04)"
           github_token: ${{ secrets.GH_TOKEN }}
 
@@ -39,7 +41,7 @@ jobs:
       - name: dnknowhere build and test 
         uses: dnload/devops-actions/.github/actions/dnknowhere@main
         with:
-          test_type: "all"
+          test_type: ${{ matrix.test_type }}
           is_vdpu_mockup: "true"
 
       - name: Send slack message
@@ -48,4 +50,4 @@ jobs:
         with:
           slack_from: ${{ vars.SLACK_FROM_BOT }}
           slack_channel: ${{ vars.CI_SHERIFF_SLACK_CHANNEL_NAME }}
-          message: "*dnknowhere - Ubuntu 24.04 Build*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>"
+          message: "*dnknowhere - Test type: ${{ matrix.test_type }} & vdpu_mockup(ubuntu 24.04)*\n*Result: ${{ job.status == 'success' && 'SUCCESS' || 'FAILURE' }}* :${{ job.status == 'success' && 'large_blue_circle' || 'red_circle' }}:\nCheck the details: <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View details>" 
