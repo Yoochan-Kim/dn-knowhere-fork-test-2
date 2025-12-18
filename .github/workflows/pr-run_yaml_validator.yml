@@ -1,0 +1,38 @@
+name: PR run_yaml_validator.py
+run-name: "${{github.triggering_actor}} - PR #${{ github.event.pull_request.number }} run_yaml_validator.py"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'thirdparty/faiss/faiss/vdpu/scripts/*.yaml'
+      - 'thirdparty/faiss/faiss/vdpu/scripts/*.yml'
+
+permissions: write-all
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  USER_EMAIL: devops@dnotitia.com
+  USER_NAME: devops-dn
+
+jobs:
+  ubuntu-24-04:
+    if: github.repository == 'dnload/dnknowhere' && !contains(github.event.pull_request.title, 'skip:')
+    runs-on: dnknowhere-runner-ubuntu-24-04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set git config
+        uses: dnload/devops-actions/.github/actions/github_config@main
+        with:
+          user_email: ${{ env.USER_EMAIL }}
+          user_name: ${{ env.USER_NAME }}
+          user_pat: ${{ secrets.GH_TOKEN }}
+
+      - name: run_yaml_validator.py
+        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss-yaml-validator@main
