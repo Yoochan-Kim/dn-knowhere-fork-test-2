@@ -28,6 +28,7 @@ jobs:
         with:
           title: "dnknowhere - Test type: ${{ matrix.test_type }} & vdpu_mockup"
           subtitle: "(ubuntu 22.04)"
+          extra_job_name: ${{ matrix.test_type }}
           github_token: ${{ secrets.GH_TOKEN }}
 
       - name: Checkout repository
