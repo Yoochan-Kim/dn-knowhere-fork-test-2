@@ -460,7 +460,7 @@ inline void add_common_benchmark_options(
 
     // VDPU configuration (optional)
     if (enable_vdpu_options) {
-        input.add_option("--vdpu_min_idset_size", options.vdpu_min_idset_size, "VDPU minimum ID set size")->check(rt_utils::PositiveNumber);
+        input.add_option("--vdpu_min_idset_size", options.vdpu_min_idset_size, "VDPU minimum ID set size")->check(rt_utils::NonNegativeNumber);
         input.add_option("--vdpu_sw_reset", options.vdpu_sw_reset, "VDPU software reset");
     }
 
