@@ -20,22 +20,22 @@ concurrency:
 jobs:
   bump-dev-version:
     runs-on: dnknowhere-runner-ubuntu-24-04
-    if: github.repository == 'dnload/dnknowhere' && github.ref == 'refs/heads/dev' && !contains(github.event.head_commit.message, 'skip') && !contains(github.event.head_commit.message, 'Bump version')
+    if: github.repository == 'dn-inc/dn-knowhere' && github.ref == 'refs/heads/dev' && !contains(github.event.head_commit.message, 'skip') && !contains(github.event.head_commit.message, 'Bump version')
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GH_TOKEN }}
+          token: ${{ github.token }}
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: Bump version
-        uses: dnload/devops-actions/.github/actions/bump-version@main
+        uses: dn-inc/devops-actions/.github/actions/bump-version@main
         with:
-          token: ${{ secrets.GH_TOKEN }}
+          token: ${{ github.token }}

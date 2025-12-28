@@ -23,7 +23,7 @@ jobs:
   SonarQube:
     name: SonarQube Scan
     runs-on: dnknowhere-runner-ubuntu-24-04
-    if: github.repository == 'dnload/dnknowhere' && !contains(github.event.pull_request.title, 'skip')
+    if: github.repository == 'dn-inc/dn-knowhere' && !contains(github.event.pull_request.title, 'skip')
     timeout-minutes: 60
 
     steps:
@@ -31,14 +31,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: Analysis SonarQube
-        uses: dnload/devops-actions/.github/actions/sonarqube-analysis@main
+        uses: dn-inc/devops-actions/.github/actions/sonarqube-analysis@main
         with:
           sonar_host_url: ${{ secrets.SONAR_HOST_URL }}
           sonar_token: ${{ secrets.SONAR_TOKEN }}

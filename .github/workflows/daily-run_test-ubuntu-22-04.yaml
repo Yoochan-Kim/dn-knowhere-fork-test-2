@@ -14,35 +14,35 @@ env:
 jobs:
   build_test:
     runs-on: dnknowhere-runner-ubuntu-22-04
-    if: github.repository == 'dnload/dnknowhere'
+    if: github.repository == 'dn-inc/dn-knowhere'
     timeout-minutes: 10
 
     steps:
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
-        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        uses: dn-inc/devops-actions/.github/actions/register_test_report@main
         with:
           title: "faiss - Build Test"
           subtitle: "(ubuntu 22.04)"
-          github_token: ${{ secrets.GH_TOKEN }}
+          github_token: ${{ github.token }}
 
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: run_test.py
-        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        uses: dn-inc/devops-actions/.github/actions/dnknowhere-faiss@main
         with:
           is_test: "false"
 
       - name: Send slack message
-        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        uses: dn-inc/devops-actions/.github/actions/slack_notification@main
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           slack_from: ${{ vars.SLACK_FROM_BOT }}
@@ -51,7 +51,7 @@ jobs:
 
   run_test:
     runs-on: dnknowhere-runner-ubuntu-22-04
-    if: github.repository == 'dnload/dnknowhere'
+    if: github.repository == 'dn-inc/dn-knowhere'
     needs: build_test
     strategy:
       matrix:
@@ -62,28 +62,28 @@ jobs:
     steps:
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
-        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        uses: dn-inc/devops-actions/.github/actions/register_test_report@main
         with:
           title: "faiss - UnitTest & VDPUMockup"
           subtitle: "(ubuntu 22.04)"
           extra_job_name: ${{ matrix.build-args }}
-          github_token: ${{ secrets.GH_TOKEN }}
+          github_token: ${{ github.token }}
 
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: run_test.py
-        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        uses: dn-inc/devops-actions/.github/actions/dnknowhere-faiss@main
 
       - name: Send slack message
-        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        uses: dn-inc/devops-actions/.github/actions/slack_notification@main
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           slack_from: ${{ vars.SLACK_FROM_BOT }}
@@ -92,7 +92,7 @@ jobs:
 
   stress_test:
     runs-on: dnknowhere-runner-ubuntu-22-04
-    if: github.repository == 'dnload/dnknowhere'
+    if: github.repository == 'dn-inc/dn-knowhere'
     needs: run_test
     timeout-minutes: 60
 
@@ -102,28 +102,28 @@ jobs:
 
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
-        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        uses: dn-inc/devops-actions/.github/actions/register_test_report@main
         with:
           title: "faiss - Stress Test"
           subtitle: "(ubuntu 22.04)"
-          github_token: ${{ secrets.GH_TOKEN }}
+          github_token: ${{ github.token }}
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: run_test.py
-        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        uses: dn-inc/devops-actions/.github/actions/dnknowhere-faiss@main
         with:
           is_test: "true"
           is_vdpu_mockup: "true"
           is_stress: "true"
 
       - name: Send slack message
-        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        uses: dn-inc/devops-actions/.github/actions/slack_notification@main
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           slack_from: ${{ vars.SLACK_FROM_BOT }}
@@ -132,38 +132,38 @@ jobs:
   
   asan_test:
     runs-on: dnknowhere-runner-ubuntu-22-04
-    if: github.repository == 'dnload/dnknowhere'
+    if: github.repository == 'dn-inc/dn-knowhere'
     needs: stress_test
     timeout-minutes: 60
 
     steps:
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
-        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        uses: dn-inc/devops-actions/.github/actions/register_test_report@main
         with:
           title: "faiss - ASAN Test"
           subtitle: "(ubuntu 22.04)"
-          github_token: ${{ secrets.GH_TOKEN }}
+          github_token: ${{ github.token }}
 
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: run_test.py
-        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        uses: dn-inc/devops-actions/.github/actions/dnknowhere-faiss@main
         with:
           is_test: "true"
           is_vdpu_mockup: "true"
           is_asan: "true"
 
       - name: Send slack message
-        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        uses: dn-inc/devops-actions/.github/actions/slack_notification@main
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           slack_from: ${{ vars.SLACK_FROM_BOT }}
@@ -172,38 +172,38 @@ jobs:
   
   tsan_test:
     runs-on: dnknowhere-gpu-runner-ubuntu-22-04
-    if: github.repository == 'dnload/dnknowhere'
+    if: github.repository == 'dn-inc/dn-knowhere'
     needs: stress_test
     timeout-minutes: 90
 
     steps:
       - name: Register test to report service
         if: github.event_name != 'workflow_dispatch'
-        uses: dnload/devops-actions/.github/actions/register_test_report@main
+        uses: dn-inc/devops-actions/.github/actions/register_test_report@main
         with:
           title: "faiss - TSAN Test"
           subtitle: "(ubuntu 22.04)"
-          github_token: ${{ secrets.GH_TOKEN }}
+          github_token: ${{ github.token }}
 
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: run_test.py
-        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss@main
+        uses: dn-inc/devops-actions/.github/actions/dnknowhere-faiss@main
         with:
           is_test: "true"
           is_vdpu_mockup: "true"
           is_tsan: "true"
 
       - name: Send slack message
-        uses: dnload/devops-actions/.github/actions/slack_notification@main
+        uses: dn-inc/devops-actions/.github/actions/slack_notification@main
         if: always() && github.event_name == 'workflow_dispatch'
         with:
           slack_from: ${{ vars.SLACK_FROM_BOT }}

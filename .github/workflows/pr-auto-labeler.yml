@@ -7,12 +7,12 @@ jobs:
   pr-labeler:
     timeout-minutes: 5
     runs-on: dnknowhere-runner-ubuntu-24-04
-    if: github.repository == 'dnload/dnknowhere'
+    if: github.repository == 'dn-inc/dn-knowhere'
 
     steps:
       - name: PR Labeler
-        uses: dnload/devops-actions/.github/actions/pr-auto-labeler@main
+        uses: dn-inc/devops-actions/.github/actions/pr-auto-labeler@main
         with:
           pr_title: ${{ github.event.pull_request.title }}
           commit_message_pattern: ${{ vars.COMMIT_MESSAGE_PATTERN }}
-          token: ${{ secrets.GH_TOKEN }}
+          token: ${{ github.token }}

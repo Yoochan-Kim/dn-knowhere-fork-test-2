@@ -20,7 +20,7 @@ env:
 
 jobs:
   ubuntu-24-04:
-    if: github.repository == 'dnload/dnknowhere' && !contains(github.event.pull_request.title, 'skip:')
+    if: github.repository == 'dn-inc/dn-knowhere' && !contains(github.event.pull_request.title, 'skip:')
     runs-on: dnknowhere-runner-ubuntu-24-04
     timeout-minutes: 15
     steps:
@@ -28,11 +28,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: run_yaml_validator.py
-        uses: dnload/devops-actions/.github/actions/dnknowhere-faiss-yaml-validator@main
+        uses: dn-inc/devops-actions/.github/actions/dnknowhere-faiss-yaml-validator@main

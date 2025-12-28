@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GH_TOKEN }}
+          token: ${{ github.token }}
           ref: main
 
       - name: Check branch & head
@@ -70,7 +70,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GH_TOKEN }}
+          token: ${{ github.token }}
           ref: main
 
       - name: Rebase target tag to main
@@ -82,16 +82,16 @@ jobs:
           fi
 
       - name: Set git config
-        uses: dnload/devops-actions/.github/actions/github_config@main
+        uses: dn-inc/devops-actions/.github/actions/github_config@main
         with:
           user_email: ${{ env.USER_EMAIL }}
           user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ secrets.GH_TOKEN }}
+          user_pat: ${{ github.token }}
 
       - name: Push main
         uses: ad-m/github-push-action@master
         with:
-          github_token: ${{ secrets.GH_TOKEN }}
+          github_token: ${{ github.token }}
           branch: main
           force: true
 
@@ -111,4 +111,4 @@ jobs:
           publish: true
           latest: true
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
