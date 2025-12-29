@@ -7,10 +7,6 @@ on:
       - dev
   workflow_dispatch:
 
-env:
-  USER_EMAIL: devops@dnotitia.com
-  USER_NAME: devops-dn
-
 permissions: write-all
 
 concurrency:
@@ -29,11 +25,7 @@ jobs:
           token: ${{ github.token }}
 
       - name: Set git config
-        uses: dn-inc/devops-actions/.github/actions/github_config@main
-        with:
-          user_email: ${{ env.USER_EMAIL }}
-          user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ github.token }}
+        uses: dn-inc/devops-actions/.github/actions/github_app_git_auth@main
 
       - name: Bump version
         uses: dn-inc/devops-actions/.github/actions/bump-version@main

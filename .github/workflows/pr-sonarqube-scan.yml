@@ -15,10 +15,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-env:
-  USER_EMAIL: devops@dnotitia.com
-  USER_NAME: devops-dn
-
 jobs:
   SonarQube:
     name: SonarQube Scan
@@ -31,11 +27,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set git config
-        uses: dn-inc/devops-actions/.github/actions/github_config@main
-        with:
-          user_email: ${{ env.USER_EMAIL }}
-          user_name: ${{ env.USER_NAME }}
-          user_pat: ${{ github.token }}
+        uses: dn-inc/devops-actions/.github/actions/github_app_git_auth@main
 
       - name: Analysis SonarQube
         uses: dn-inc/devops-actions/.github/actions/sonarqube-analysis@main
