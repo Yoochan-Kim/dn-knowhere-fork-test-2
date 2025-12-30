@@ -3,6 +3,8 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
+permissions: write-all
+
 jobs:
   pr-labeler:
     timeout-minutes: 5

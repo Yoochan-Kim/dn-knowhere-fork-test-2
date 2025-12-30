@@ -7,7 +7,7 @@ from shutil import rmtree
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_BENCHMARK_DIR = os.path.join(SCRIPT_DIR, "..", "benchmark")
-YAML_CHECKER_PACKAGE = "git+ssh://git@github.com/dnload/rt_utils.git@dev#subdirectory=python/bench_utils/yaml_checker"
+YAML_CHECKER_PACKAGE = "git+https://github.com/dn-inc/rt-utils.git@dev#subdirectory=python/bench_utils/yaml_checker"
 
 
 def get_venv_path():

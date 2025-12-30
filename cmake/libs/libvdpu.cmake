@@ -13,10 +13,10 @@ endif()
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
 
-set(VDPU_DRIVER_GIT_REPO "git@github.com:dnload/vdpu_driver.git" CACHE STRING "Git repo for vdpu_driver")
+set(VDPU_DRIVER_GIT_REPO "https://github.com/dn-inc/vdpu-driver.git" CACHE STRING "Git repo for vdpu_driver")
 set(VDPU_DRIVER_GIT_TAG "${DEFAULT_GIT_TAG}" CACHE STRING "Git tag or SHA for vdpu_driver")
 
-set(RT_UTILS_GIT_REPO "git@github.com:dnload/rt_utils.git" CACHE STRING "Git repo for rt_utils")
+set(RT_UTILS_GIT_REPO "https://github.com/dn-inc/rt-utils.git" CACHE STRING "Git repo for rt_utils")
 set(RT_UTILS_GIT_TAG "${DEFAULT_GIT_TAG}" CACHE STRING "Git tag or SHA for rt_utils")
 
 message(STATUS "Using vdpu_driver from: ${VDPU_DRIVER_GIT_REPO}@${VDPU_DRIVER_GIT_TAG}")
