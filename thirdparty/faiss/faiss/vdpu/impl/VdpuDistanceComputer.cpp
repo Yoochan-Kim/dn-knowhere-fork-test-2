@@ -6,6 +6,7 @@
 #include <faiss/FaissHook.h>
 #include <faiss/impl/FaissAssert.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
+#include <rt_utils/parallelism_profiler.h>
 
 #include <rt_utils/build_config.h>
 #include <vdpu_interface.h>
@@ -72,13 +73,18 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance(
                 const std::vector<float>& query_vec,
                 const std::vector<std::size_t>& indices) {
+    PARALLELISM_PROFILE_START("calculate_distance_total");
+
     if (indices.empty()) {
         std::cout << "[DEBUG][Warning] VDPU distance calculation returned empty results,\n";
+        PARALLELISM_PROFILE_END("calculate_distance_total");
         return {};
     }
 
     if (indices.size() < vdpu_min_idset_size_) {
-        return calculate_distance_fallback(query_vec, indices);
+        auto result = calculate_distance_fallback(query_vec, indices);
+        PARALLELISM_PROFILE_END("calculate_distance_total");
+        return result;
     }
 
     const std::size_t num_batches = (indices.size() + max_batch_size_ - 1) / max_batch_size_;
@@ -101,6 +107,7 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
     std::sort(all_results.begin(), all_results.end(),
               [](const auto& a, const auto& b) { return a.second < b.second; });
 
+    PARALLELISM_PROFILE_END("calculate_distance_total");
     return all_results;
 }
 
@@ -130,6 +137,7 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
         calculate_distance_fallback(
                 const std::vector<float>& query_vec,
                 const std::vector<std::size_t>& indices) const {
+    PARALLELISM_PROFILE_START("vdpu_cpu_fallback_calculate_distance");
     std::vector<std::pair<std::size_t, float>> results;
     for (const auto idx : indices) {
         std::vector<float> vector_i(index_->d);
@@ -142,6 +150,7 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
                         index_->d,
                         is_similarity_metric(index_->metric_type))));
     }
+    PARALLELISM_PROFILE_END("vdpu_cpu_fallback_calculate_distance");
     return results;
 }
 
@@ -160,7 +169,10 @@ std::vector<std::pair<std::size_t, float>> VdpuDistanceComputer::
 
     std::vector<std::pair<std::size_t, float>> results;
     try {
+        PARALLELISM_PROFILE_TARGET_START();
         results = vdpu_->calculate_distance(query_vec, vdpu_batch_indices, is_cosine_);
+        PARALLELISM_PROFILE_TARGET_END();
+
         if (results.empty()) {
             throw std::system_error(std::make_error_code(std::errc::io_error), "VDPU returned empty result");
         }

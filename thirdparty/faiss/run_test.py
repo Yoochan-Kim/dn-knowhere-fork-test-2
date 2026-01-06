@@ -33,6 +33,9 @@ def check_build_options(args):
     if args.test and args.benchmark:
         raise RuntimeError("--test and --benchmark are mutually exclusive")
 
+    if args.parallelism_profiler and not args.benchmark:
+        raise RuntimeError("--parallelism_profiler compile option must be used with --build and --benchmark")
+
     # check if cmake build options are used with build
     if not args.build:
         if args.debug:
@@ -47,6 +50,8 @@ def check_build_options(args):
             raise RuntimeError("--vdpu_mockup compile option must be used with --build")
         if args.stress:
             raise RuntimeError("--stress compile option must be used with --build")
+        if args.parallelism_profiler:
+            raise RuntimeError("--parallelism_profiler compile option must be used with --build and --benchmark")
         if args.rt_utils_git_repo:
             raise RuntimeError("--rt_utils_git_repo compile option must be used with --build")
         if args.rt_utils_git_tag:
@@ -100,6 +105,8 @@ def run_cmake(args):
         cmake_arg += '-DVDPU_MOCKUP=ON '
     if args.stress:
         cmake_arg += '-DSTRESS_TEST=ON '
+    if args.parallelism_profiler:
+        cmake_arg += '-DPARALLELISM_PROFILE=ON '
     if args.vdpu_driver_git_repo:
         cmake_arg += f'-DVDPU_DRIVER_GIT_REPO={args.vdpu_driver_git_repo} '
     if args.vdpu_driver_git_tag:
@@ -173,6 +180,7 @@ def parse_argument():
     build_options.add_argument("--coverage", help="add coverage flag to compiler and run llvm-cov to get the test coverage of tests.", action="store_true")
     build_options.add_argument("--vdpu_mockup", help="add vdpu mockup for coverage test", action="store_true")
     build_options.add_argument("--stress", help="enable stress tests", action="store_true")
+    build_options.add_argument("--parallelism_profiler", help="enable parallelism profiler for VDPU", action="store_true")
     build_options.add_argument("--vdpu_driver_git_repo", type=str, help="custom git repo url for vdpu_driver")
     build_options.add_argument("--vdpu_driver_git_tag", type=str, help="custom git tag (branch or commit SHA) for vdpu_driver")
     build_options.add_argument("--rt_utils_git_repo", type=str, help="custom git repo url for rt_utils")

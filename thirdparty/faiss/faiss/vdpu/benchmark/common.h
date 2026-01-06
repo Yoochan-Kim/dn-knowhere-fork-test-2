@@ -16,6 +16,7 @@
 #include <rt_utils/benchmark_utils.h>
 #include <rt_utils/stats_utils.h>
 #include <rt_utils/thread_pool.h>
+#include <rt_utils/parallelism_profiler.h>
 
 namespace faiss::vdpu {
 
@@ -236,6 +237,7 @@ inline BenchmarkResult run_benchmark(
         std::this_thread::yield();
     }
 
+    PARALLELISM_PROFILE_ROOT_START();
     auto benchmark_start = std::chrono::high_resolution_clock::now();
     run_flag.store(true, std::memory_order_release);
     std::this_thread::sleep_for(std::chrono::duration<double>(duration_sec));
@@ -247,6 +249,7 @@ inline BenchmarkResult run_benchmark(
     }
 
     auto benchmark_end = std::chrono::high_resolution_clock::now();
+    PARALLELISM_PROFILE_ROOT_END();
     double actual_duration_sec = std::chrono::duration<double>(benchmark_end - benchmark_start).count();
 
     // Calculate total sizes for efficient allocation
@@ -301,6 +304,8 @@ inline BenchmarkResult run_benchmark(
                                                total_queries_processed,
                                                topk);
     double qps = total_queries_processed / actual_duration_sec;
+
+    PARALLELISM_PROFILE_DUMP_STATS();
 
     return BenchmarkResult{
         recall,

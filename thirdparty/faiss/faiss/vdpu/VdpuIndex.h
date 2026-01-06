@@ -3,6 +3,7 @@
 #include <faiss/Index.h>
 #include <faiss/impl/FaissAssert.h>
 #include <faiss/vdpu/VdpuConfig.h>
+#include <rt_utils/parallelism_profiler.h>
 #include <faiss/vdpu/VdpuThreadPoolManager.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
@@ -186,6 +187,8 @@ class VdpuIndex : public BaseIndex {
             std::size_t
         >, "SearchFunction must have signature: std::vector<std::pair<std::size_t, float>>(const std::vector<float>&, const VdpuIndexParameters&, std::size_t)");
 
+        PARALLELISM_PROFILE_START("search_thread_dispatcher");
+
         std::vector<std::future<void>> futures;
         futures.reserve(num_queries);
 
@@ -195,7 +198,9 @@ class VdpuIndex : public BaseIndex {
                         query_vectors + query_idx * this->d,
                         query_vectors + (query_idx + 1) * this->d);
 
+                PARALLELISM_PROFILE_START("vdpu_index_search_function");
                 auto result = search_function(query_vector, params, query_idx);
+                PARALLELISM_PROFILE_END("vdpu_index_search_function");
 
                 for (std::size_t result_idx = 0; result_idx < result.size(); ++result_idx) {
                     distances_ptr[query_idx * params.k + result_idx] = result[result_idx].second;
@@ -210,6 +215,20 @@ class VdpuIndex : public BaseIndex {
 
         for (auto& future : futures) {
             future.get();
+        }
+
+        PARALLELISM_PROFILE_END("search_thread_dispatcher");
+
+        if constexpr (rt_utils::BuildConfig::kParallelismProfile) {
+            std::vector<std::future<void>> merge_futures;
+            for (size_t i = 0; i < max_threads_; ++i) {
+                merge_futures.emplace_back(search_pool_->submit([]() {
+                    PARALLELISM_PROFILE_MERGE();
+                }));
+            }
+            for (auto& future : merge_futures) {
+                future.get();
+            }
         }
     }
 
@@ -285,6 +304,9 @@ class VdpuIndex : public BaseIndex {
         memory_size_ = constraints.memory_size;
         support_dims_ = constraints.support_dim;
         max_threads_ = constraints.max_threads;
+
+        PARALLELISM_PROFILE_SET_TARGET("vdpu_calculate_distance");
+        PARALLELISM_PROFILE_SET_MAX_THREADS(max_threads_);
     }
 
     void init_vdpu_engine() {

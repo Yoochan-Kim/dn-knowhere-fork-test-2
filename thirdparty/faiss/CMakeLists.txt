@@ -166,6 +166,11 @@ if(VDPU_MOCKUP)
   add_compile_definitions(VDPU_MOCKUP)
 endif()
 
+if(PARALLELISM_PROFILE)
+  add_compile_definitions(PARALLELISM_PROFILE)
+  message(STATUS "Parallelism profiling enabled for faiss")
+endif()
+
 if (DEBUG)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g")
   if(ASAN)
