@@ -212,8 +212,7 @@ constexpr const char* DROP_RATIO_SEARCH = "drop_ratio_search";
 constexpr const char* RABITQ_QUERY_BITS = "rbq_bits_query";
 
 // VDPU Params
-constexpr const char* VDPU_SW_RESET = "vdpu_sw_reset";  
-constexpr const char* VDPU_CARD_INDEX = "vdpu_card_index";
+constexpr const char* VDPU_SW_RESET = "vdpu_sw_reset";
 
 // VDPU HNSW Params
 constexpr const char* USE_ALL_CANDIDATES_FOR_SEARCH = "use_all_candidates_for_search";

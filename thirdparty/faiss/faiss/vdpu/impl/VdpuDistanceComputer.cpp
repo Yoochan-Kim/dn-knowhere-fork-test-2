@@ -169,7 +169,8 @@ std::vector<std::pair<idx_t, float>> VdpuDistanceComputer::
     std::vector<std::pair<idx_t, float>> results;
     try {
         PARALLELISM_PROFILE_TARGET_START();
-        results = vdpu_->calculate_distance(query_vec, vdpu_batch_indices, is_cosine_);
+        auto vdpu_results = vdpu_->calculate_distance(query_vec.data(), query_vec.size(), vdpu_batch_indices, rt_utils::data_info::DataType::FP32, is_cosine_);
+        results.assign(vdpu_results.begin(), vdpu_results.end());
         PARALLELISM_PROFILE_TARGET_END();
 
         if (results.empty()) {

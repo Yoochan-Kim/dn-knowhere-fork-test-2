@@ -109,7 +109,6 @@ classDiagram
 
 5. **Configuration (`VdpuConfig`)**
    - Hardware configuration parameters
-     * VDPU card selection and management (`vdpu_card_index`)
      * Minimum ID set size (`vdpu_min_idset_size`)
    - Runtime behavior control
      * Software reset option (`vdpu_sw_reset`)

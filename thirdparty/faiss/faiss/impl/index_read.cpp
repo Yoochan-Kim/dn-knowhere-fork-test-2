@@ -830,7 +830,6 @@ Index* read_index(IOReader* f, int io_flags) {
         vdpu::VdpuConfig cfg;
         READ1(cfg.vdpu_sw_reset);
         READ1(cfg.vdpu_min_idset_size);
-        READVECTOR(cfg.vdpu_card_index);
         size_t vdpu_offset;
         size_t vdpu_capacity_raw;
         READ1(vdpu_offset);
@@ -1120,7 +1119,6 @@ Index* read_index(IOReader* f, int io_flags) {
         vdpu::VdpuConfig cfg;
         READ1(cfg.vdpu_sw_reset);
         READ1(cfg.vdpu_min_idset_size);
-        READVECTOR(cfg.vdpu_card_index);
         size_t vdpu_offset;
         size_t vdpu_capacity_raw;
         READ1(vdpu_offset);
@@ -1388,7 +1386,6 @@ Index* read_index(IOReader* f, int io_flags) {
             vdpu::VdpuConfig cfg;
             READ1(cfg.vdpu_sw_reset);
             READ1(cfg.vdpu_min_idset_size);
-            READVECTOR(cfg.vdpu_card_index);
             size_t vdpu_offset;
             size_t vdpu_capacity_raw;
             READ1(vdpu_offset);
