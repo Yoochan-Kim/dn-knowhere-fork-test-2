@@ -123,6 +123,7 @@ HnswVdpuIndexNode<DataType>::Search(const DataSetPtr dataset,
 
     auto ids = std::make_unique<faiss::idx_t[]>(rows * k);
     auto distances = std::make_unique<float[]>(rows * k);
+    // Note(yoochan.kim): -1 sentinel stays as faiss::idx_t (signed), never converted to rt_utils::idx_t (unsigned)
     std::memset(ids.get(), -1, rows * k * sizeof(faiss::idx_t));
     const float* queries_ptr = reinterpret_cast<const float*>(dataset->GetTensor());
 

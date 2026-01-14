@@ -8,11 +8,11 @@
 namespace faiss::vdpu {
 
 void VdpuIndexNSW::search(
-        idx_t n,
+        faiss::idx_t n,
         const float* x,
-        idx_t k,
+        faiss::idx_t k,
         float* distances,
-        idx_t* labels,
+        faiss::idx_t* labels,
         const SearchParameters* params) const {
     // setup search parameter
     VdpuIndexParameters vdpu_params = setup_search_parameters(k, params);
@@ -37,11 +37,11 @@ void VdpuIndexNSW::search(
  * @param params Search parameters including k and other HNSW-specific settings
  * @return Vector of (index, distance) pairs for the k nearest neighbors
  */
-std::vector<std::pair<size_t, float>> VdpuIndexNSW::nsw_search(
+std::vector<std::pair<idx_t, float>> VdpuIndexNSW::nsw_search(
         const std::vector<float>& query_vector,
         const VdpuIndexParameters& params) const {
     if (hnsw.entry_point == -1) {
-        std::vector<std::pair<size_t, float>> dummy;
+        std::vector<std::pair<idx_t, float>> dummy;
         return dummy;
     }
 
@@ -49,18 +49,18 @@ std::vector<std::pair<size_t, float>> VdpuIndexNSW::nsw_search(
     candidates.push(hnsw.entry_point);
     auto search_layer_result = search_layer(query_vector, 0, candidates, params);
 
-    const size_t total_elements = search_layer_result.size();
-    const size_t keep_count = std::min(total_elements, params.k);
-    const size_t skip_count = total_elements - keep_count;
+    const idx_t total_elements = search_layer_result.size();
+    const idx_t keep_count = std::min(total_elements, params.k);
+    const idx_t skip_count = total_elements - keep_count;
 
     // Note(yoochan): Skip top results with larger distances
-    for (size_t i = 0; i < skip_count; ++i) {
+    for (idx_t i = 0; i < skip_count; ++i) {
         search_layer_result.pop();
     }
 
-    std::vector<std::pair<size_t, float>> result(keep_count);
+    std::vector<std::pair<idx_t, float>> result(keep_count);
 
-    for (size_t i = keep_count; i > 0; --i) {
+    for (idx_t i = keep_count; i > 0; --i) {
         const auto [distance, index] = search_layer_result.top();
         result[i - 1] = {index, distance};
         search_layer_result.pop();

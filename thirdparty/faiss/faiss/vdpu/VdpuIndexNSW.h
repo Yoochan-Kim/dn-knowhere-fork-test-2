@@ -19,15 +19,16 @@ class VdpuIndexNSW : public VdpuIndexHNSW {
     explicit VdpuIndexNSW(int d, int M, MetricType metric, const VdpuConfig& config)
             : VdpuIndexHNSW(d, M, metric, config) {}
 
+    // Note(yoochan.kim): Use faiss::idx_t for override compatibility with base class IndexHNSW
     void search(
-            idx_t n,
+            faiss::idx_t n,
             const float* x,
-            idx_t k,
+            faiss::idx_t k,
             float* distances,
-            idx_t* labels,
+            faiss::idx_t* labels,
             const SearchParameters* params = nullptr) const override;
 
-    std::vector<std::pair<size_t, float>> nsw_search(
+    std::vector<std::pair<idx_t, float>> nsw_search(
             const std::vector<float>& query_vector,
             const VdpuIndexParameters& params) const;
 };

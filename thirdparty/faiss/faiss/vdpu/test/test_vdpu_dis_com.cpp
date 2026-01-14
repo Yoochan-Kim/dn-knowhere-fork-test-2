@@ -8,9 +8,12 @@
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <gtest/gtest.h>
 #include <rt_utils/test_util.h>
+#include <rt_utils/types.h>
 #include <rt_utils/utils.h>
 #include <vdpu_interface.h>
 #include <vector>
+
+using idx_t = rt_utils::idx_t;
 
 template <bool USE_COSINE_DISTANCE = false>
 class VdpuDistanceComputerTest : public ::testing::Test {
@@ -182,14 +185,14 @@ void CalculateDistanceWithQueryTest(
     // Use first stored vector as query to ensure distance to itself is 0
     std::vector<float> first_vector(test->dimension);
     test->index->reconstruct(0, first_vector.data());
-    std::vector<size_t> indices = {0, 1, 2};
+    std::vector<idx_t> indices = {0, 1, 2};
     auto results =
             test->dist_computer->calculate_distance(first_vector, indices);
 
     EXPECT_EQ(results.size(), indices.size());
 
     // Verify specific results
-    for (size_t i = 0; i < results.size(); ++i) {
+    for (idx_t i = 0; i < results.size(); ++i) {
         EXPECT_EQ(results[i].first, indices[i]);
         if (indices[i] == 0) {
             // Distance to first vector (same as query) should be very close
@@ -217,13 +220,13 @@ void CalculateDistanceWithIndicesTest(
     test->index->reconstruct(0, first_vector.data());
     test->dist_computer->set_query(first_vector.data());
 
-    std::vector<size_t> indices = {0, 1};
+    std::vector<idx_t> indices = {0, 1};
     auto results = test->dist_computer->calculate_distance(indices);
 
     EXPECT_EQ(results.size(), indices.size());
 
     // Verify specific results
-    for (size_t i = 0; i < results.size(); ++i) {
+    for (idx_t i = 0; i < results.size(); ++i) {
         EXPECT_EQ(results[i].first, indices[i]);
         if (indices[i] == 0) {
             // Distance to first vector (same as query) should be very close
@@ -245,14 +248,14 @@ TEST_F(VdpuDistanceComputerTestCosine, CalculateDistanceWithIndicesTest) {
 template <bool USE_COSINE_DISTANCE>
 void CalculateDistanceWithQueryIndexTest(
         VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
-    size_t query_idx = 0;
-    std::vector<size_t> indices = {0, 1};
+    idx_t query_idx = 0;
+    std::vector<idx_t> indices = {0, 1};
     auto results = test->dist_computer->calculate_distance(query_idx, indices);
 
     EXPECT_EQ(results.size(), indices.size());
 
     // Verify specific results
-    for (size_t i = 0; i < results.size(); ++i) {
+    for (idx_t i = 0; i < results.size(); ++i) {
         EXPECT_EQ(results[i].first, indices[i]);
         // All distances should be > 0 since we're comparing to different
         // vectors
@@ -287,18 +290,18 @@ void FallbackPathTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     test->index->reconstruct(1, second_vector.data());
 
     // Create small idset (< 32) to trigger fallback path
-    std::vector<size_t> small_indices = {1, 2, 3, 4, 5}; // 5 < 32
+    std::vector<idx_t> small_indices = {1, 2, 3, 4, 5}; // 5 < 32
     auto results = test->dist_computer->calculate_distance(
             second_vector, small_indices);
 
     EXPECT_EQ(results.size(), small_indices.size());
 
     // Distance to second vector (index 1) should be very close to 0
-    EXPECT_EQ(results[0].first, 1u);
+    EXPECT_EQ(results[0].first, static_cast<idx_t>(1));
     EXPECT_NEAR(results[0].second, 0.0f, test->epsilon);
 
     // Distances to other vectors should be > 0
-    for (size_t i = 1; i < results.size(); ++i) {
+    for (idx_t i = 1; i < results.size(); ++i) {
         EXPECT_GT(results[i].second, 0.0f);
     }
 }
@@ -319,8 +322,8 @@ void VdpuPathTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     test->index->reconstruct(0, first_vector.data());
 
     // Create large idset (≥ 32) to use VDPU path
-    std::vector<size_t> large_indices;
-    for (size_t i = 0; i < 50; ++i) {  // 50 ≥ 32
+    std::vector<idx_t> large_indices;
+    for (idx_t i = 0; i < 50; ++i) {  // 50 ≥ 32
         large_indices.push_back(i);
     }
 
@@ -330,11 +333,11 @@ void VdpuPathTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     EXPECT_EQ(results.size(), large_indices.size());
 
     // Distance to first vector (index 0) should be very close to 0
-    EXPECT_EQ(results[0].first, 0u);
+    EXPECT_EQ(results[0].first, static_cast<idx_t>(0));
     EXPECT_NEAR(results[0].second, 0.0f, test->epsilon);
 
     // Distances to other vectors should be > 0
-    for (size_t i = 1; i < results.size(); ++i) {
+    for (idx_t i = 1; i < results.size(); ++i) {
         EXPECT_GT(results[i].second, 0.0f);
     }
 }
@@ -351,7 +354,7 @@ void EmptyIndicesTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test) {
     std::vector<float> query_vector(test->dimension);
     test->index->reconstruct(0, query_vector.data());
 
-    std::vector<size_t> empty_indices;
+    std::vector<idx_t> empty_indices;
     auto results = test->dist_computer->calculate_distance(query_vector, empty_indices);
     EXPECT_TRUE(results.empty());
 }
@@ -383,7 +386,7 @@ void OffsetConstructionTest(VdpuDistanceComputerTest<USE_COSINE_DISTANCE>* test)
     std::vector<float> query_vector(test->dimension);
     test->index->reconstruct(0, query_vector.data());
 
-    std::vector<size_t> indices = {0, 1, 2};
+    std::vector<idx_t> indices = {0, 1, 2};
     auto results = dc_offset_0->calculate_distance(query_vector, indices);
     EXPECT_EQ(results.size(), indices.size());
     EXPECT_NEAR(results[0].second, 0.0f, test->epsilon);

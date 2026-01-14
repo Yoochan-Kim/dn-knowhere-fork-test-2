@@ -8,6 +8,7 @@
 #include <faiss/Index.h>
 #include <faiss/impl/DistanceComputer.h>
 #include <vdpu_interface.h>
+#include <rt_utils/types.h>
 
 #include <cstddef>
 #include <memory>
@@ -16,7 +17,7 @@
 
 namespace faiss::vdpu {
 
-using idx_t = faiss::idx_t;
+using idx_t = rt_utils::idx_t;
 
 /**
  * @brief VDPU-accelerated distance computer
@@ -29,20 +30,21 @@ struct VdpuDistanceComputer : DistanceComputer {
     VdpuDistanceComputer(const Index* index, ::vdpu::IVDPU* vdpu, size_t min_idset_size, bool is_cosine, size_t offset = 0);
 
     void set_query(const float* x) override;
-    float operator()(idx_t i) override;
-    float symmetric_dis(idx_t i, idx_t j) override;
+    // Note(yoochan.kim): Use faiss::idx_t for override compatibility with base class DistanceComputer
+    float operator()(faiss::idx_t i) override;
+    float symmetric_dis(faiss::idx_t i, faiss::idx_t j) override;
 
-    std::vector<std::pair<std::size_t, float>> calculate_distance(
+    std::vector<std::pair<idx_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
-            const std::vector<std::size_t>& indices);
-    std::vector<std::pair<std::size_t, float>> calculate_distance(
-            const std::vector<std::size_t>& indices);
-    std::vector<std::pair<std::size_t, float>> calculate_distance(
-            const std::size_t query_idx,
-            const std::vector<std::size_t>& indices);
-    std::vector<std::pair<std::size_t, float>> calculate_distance(
+            const std::vector<idx_t>& indices);
+    std::vector<std::pair<idx_t, float>> calculate_distance(
+            const std::vector<idx_t>& indices);
+    std::vector<std::pair<idx_t, float>> calculate_distance(
+            const idx_t query_idx,
+            const std::vector<idx_t>& indices);
+    std::vector<std::pair<idx_t, float>> calculate_distance(
             const std::vector<float>& query_vec,
-            const size_t& index);
+            const idx_t& target_index);
 
     const Index* get_index() const { return index_; }
     const float* get_query() const { return query_; }
@@ -64,14 +66,14 @@ private:
     const std::size_t max_batch_size_;
     const std::size_t max_sort_size_;
 
-    std::vector<std::pair<std::size_t, float>> calculate_distance_fallback(
+    std::vector<std::pair<idx_t, float>> calculate_distance_fallback(
             const std::vector<float>& query_vec,
-            const std::vector<std::size_t>& indices) const;
-    std::vector<std::pair<std::size_t, float>> calculate_distance_vdpu_batch(
+            const std::vector<idx_t>& indices) const;
+    std::vector<std::pair<idx_t, float>> calculate_distance_vdpu_batch(
             const std::vector<float>& query_vec,
-            const std::vector<std::size_t>& indices,
-            size_t start_idx,
-            size_t end_idx);
+            const std::vector<idx_t>& indices,
+            idx_t start_idx,
+            idx_t end_idx);
 
     float calculate_distance_faiss(
             const float* vec1,

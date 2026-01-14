@@ -107,9 +107,9 @@ inline bool write_hnsw_structure(std::ofstream& out, const faiss::HNSW& hnsw) {
 
 // Read and validate HNSW metadata
 inline bool read_hnsw_metadata(std::ifstream& in, const faiss::IndexHNSW& index,
-                                idx_t expected_num_vectors) {
+                                faiss::idx_t expected_num_vectors) {
     int saved_d;
-    idx_t saved_ntotal;
+    faiss::idx_t saved_ntotal;
     MetricType saved_metric;
 
     if (!read_value(in, saved_d) ||
@@ -171,7 +171,7 @@ inline bool read_hnsw_structure(std::ifstream& in, faiss::HNSW& hnsw) {
 // Inject vectors directly into storage
 inline bool inject_vectors_to_storage(faiss::IndexHNSW& index,
                                       const float* base_vectors,
-                                      idx_t num_vectors) {
+                                      faiss::idx_t num_vectors) {
     auto* storage = dynamic_cast<faiss::IndexFlat*>(index.storage);
     if (!storage) {
         std::cerr << "Storage is not IndexFlat type" << std::endl;
@@ -247,7 +247,7 @@ inline bool save_hnsw_graph(const faiss::IndexHNSW& index, const std::string& pa
 inline bool load_hnsw_graph(faiss::IndexHNSW& index,
                             const std::string& graph_path,
                             const float* base_vectors,
-                            idx_t num_vectors) {
+                            faiss::idx_t num_vectors) {
     try {
         std::ifstream in(graph_path, std::ios::binary);
         if (!in.is_open()) {

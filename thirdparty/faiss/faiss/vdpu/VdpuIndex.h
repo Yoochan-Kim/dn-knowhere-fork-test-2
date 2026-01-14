@@ -7,6 +7,7 @@
 #include <faiss/vdpu/VdpuThreadPoolManager.h>
 #include <faiss/vdpu/impl/VdpuDistanceComputer.h>
 #include <vdpu_interface.h>
+#include <rt_utils/types.h>
 
 #include <algorithm>
 #include <iostream>
@@ -18,6 +19,8 @@
 #include "rt_utils/thread_pool.h"
 
 namespace faiss::vdpu{
+
+using idx_t = rt_utils::idx_t;
 
 struct VdpuIndexParameters {
     IDSelector* sel = nullptr;
@@ -173,26 +176,26 @@ class VdpuIndex : public BaseIndex {
 
     template<typename SearchFunction>
     void search_thread_dispatcher(
-            idx_t num_queries,
+            faiss::idx_t num_queries,
             const float* query_vectors,
             float* distances_ptr,
-            idx_t* labels_ptr,
+            faiss::idx_t* labels_ptr,
             const VdpuIndexParameters& params,
             SearchFunction search_function) const {
         static_assert(std::is_invocable_r_v<
-            std::vector<std::pair<std::size_t, float>>,
+            std::vector<std::pair<idx_t, float>>,
             SearchFunction,
             const std::vector<float>&,
             const VdpuIndexParameters&,
-            std::size_t
-        >, "SearchFunction must have signature: std::vector<std::pair<std::size_t, float>>(const std::vector<float>&, const VdpuIndexParameters&, std::size_t)");
+            idx_t
+        >, "SearchFunction must have signature: std::vector<std::pair<idx_t, float>>(const std::vector<float>&, const VdpuIndexParameters&, idx_t)");
 
         PARALLELISM_PROFILE_START("search_thread_dispatcher");
 
         std::vector<std::future<void>> futures;
         futures.reserve(num_queries);
 
-        for (idx_t query_idx = 0; query_idx < num_queries; ++query_idx) {
+        for (faiss::idx_t query_idx = 0; query_idx < num_queries; ++query_idx) {
             futures.emplace_back(search_pool_->submit([this, &query_vectors, &search_function, &params, &distances_ptr, &labels_ptr, query_idx]() {
                 std::vector<float> query_vector(
                         query_vectors + query_idx * this->d,
@@ -205,10 +208,9 @@ class VdpuIndex : public BaseIndex {
                 for (std::size_t result_idx = 0; result_idx < result.size(); ++result_idx) {
                     distances_ptr[query_idx * params.k + result_idx] = result[result_idx].second;
 
-                    // Note(yoochan.kim): Implicit conversion from size_t to idx_t occurs here.
-                    // VDPU returns size_t type IDs (labels), but faiss requires idx_t (int64_t) as label type.
-                    // This conversion is currently unavoidable but requires discussion for future alignment.
-                    labels_ptr[query_idx * params.k + result_idx] = result[result_idx].first;
+                    // Note(yoochan.kim): Explicit conversion from idx_t (rt_utils::idx_t = uint64_t) to faiss::idx_t (int64_t).
+                    // VdpuIndex internals use rt_utils::idx_t (uint64_t), but FAISS API requires faiss::idx_t (int64_t) as label type.
+                    labels_ptr[query_idx * params.k + result_idx] = static_cast<faiss::idx_t>(result[result_idx].first);
                 }
             }));
         }

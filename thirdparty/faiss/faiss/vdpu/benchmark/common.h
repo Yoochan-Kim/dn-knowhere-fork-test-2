@@ -82,7 +82,7 @@ struct WorkerResult {
 template<typename IndexType>
 inline bool build_index(
         IndexType& index,
-        int num_vectors,
+        faiss::idx_t num_vectors,
         const std::vector<float>& vectors,
         double& build_time_sec) {
 
@@ -118,8 +118,8 @@ inline bool build_index(
 inline double benchmark_search_core(
         faiss::Index& index,
         const float* query_ptr,
-        size_t topk,
-        size_t batch_size,
+        faiss::idx_t topk,
+        faiss::idx_t batch_size,
         faiss::idx_t* result_labels,
         float* result_distances) {
 
@@ -150,14 +150,14 @@ inline BenchmarkResult run_benchmark(
         const std::vector<faiss::idx_t>& ground_truth,
         const CommonBenchmarkOptions& options) {
 
-    size_t topk = options.k;
-    size_t batch_size = options.batch_size;
+    faiss::idx_t topk = options.k;
+    faiss::idx_t batch_size = options.batch_size;
     size_t concurrency = options.concurrency;
     double duration_sec = options.duration_sec;
     size_t warmup_iterations = options.warmup;
     bool verbose = options.verbose;
 
-    size_t num_queries = dataset.num_queries;
+    faiss::idx_t num_queries = dataset.num_queries;
     if (batch_size == 0) {
         batch_size = num_queries;
     }
@@ -198,14 +198,14 @@ inline BenchmarkResult run_benchmark(
             std::this_thread::yield();
         }
 
-        size_t iteration = 0;
+        faiss::idx_t iteration = 0;
         std::vector<float> distances(batch_size * topk);
         std::vector<faiss::idx_t> labels(batch_size * topk);
 
         // Run until stop signal (true → false)
         while (run_flag.load(std::memory_order_acquire)) {
-            size_t query_start_idx = (iteration * batch_size) % num_queries;
-            size_t current_batch_size = batch_size;
+            faiss::idx_t query_start_idx = (iteration * batch_size) % num_queries;
+            faiss::idx_t current_batch_size = batch_size;
             if (query_start_idx + batch_size > num_queries) {
                 current_batch_size = num_queries - query_start_idx;
             }
@@ -275,9 +275,9 @@ inline BenchmarkResult run_benchmark(
                  all_labels.begin() + label_offset);
 
         // Reconstruct ground truth for queries processed by this worker (round-robin from 0)
-        size_t num_worker_queries = result.num_queries_processed;
-        for (size_t q = 0; q < num_worker_queries; ++q) {
-            size_t query_idx = q % num_queries;
+        faiss::idx_t num_worker_queries = result.num_queries_processed;
+        for (faiss::idx_t q = 0; q < num_worker_queries; ++q) {
+            faiss::idx_t query_idx = q % num_queries;
             std::copy(ground_truth.begin() + query_idx * topk,
                      ground_truth.begin() + (query_idx + 1) * topk,
                      all_ground_truth.begin() + label_offset + q * topk);

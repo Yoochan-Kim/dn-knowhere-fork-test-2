@@ -12,10 +12,10 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
     // Essential test parameters
     static constexpr int DIMENSION = 512;
     static constexpr size_t NLIST = 16;
-    static constexpr size_t NUM_TRAIN_VECTORS = 1000;
-    static constexpr size_t NUM_VECTORS = 500;
-    static constexpr size_t NUM_QUERIES = 100;
-    static constexpr size_t K = 10;
+    static constexpr faiss::idx_t NUM_TRAIN_VECTORS = 1000;
+    static constexpr faiss::idx_t NUM_VECTORS = 500;
+    static constexpr faiss::idx_t NUM_QUERIES = 100;
+    static constexpr faiss::idx_t K = 10;
     static constexpr float MIN_RECALL_THRESHOLD = 0.95f;
 
     void SetUp() override {
@@ -75,7 +75,7 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
     float calculateRecall(
             const std::vector<faiss::idx_t>& test_labels,
             const std::vector<faiss::idx_t>& current_ground_truth_labels,
-            size_t k) const {
+            faiss::idx_t k) const {
         if (k == 0)
             return 0.0f;
 
@@ -84,7 +84,7 @@ class VdpuIndexIVFFlatTest : public ::testing::Test {
         std::set<faiss::idx_t> gt_set(
                 current_ground_truth_labels.begin(), current_ground_truth_labels.begin() + k);
 
-        size_t intersection_count = 0;
+        faiss::idx_t intersection_count = 0;
         for (const auto& label : test_set) {
             if (gt_set.count(label) > 0) {
                 ++intersection_count;
@@ -133,7 +133,7 @@ TEST_F(VdpuIndexIVFFlatTest, NprobeParameter) {
             &params));
 
     bool found_result = false;
-    for (size_t i = 0; i < K; ++i) {
+    for (faiss::idx_t i = 0; i < K; ++i) {
         if (result_labels[i] >= 0) {
             found_result = true;
             break;
@@ -162,7 +162,7 @@ TEST_F(VdpuIndexIVFFlatTest, RecallTest) {
 
     float test_recall = 0.0f;
 
-    for (size_t q = 0; q < NUM_QUERIES; ++q) {
+    for (faiss::idx_t q = 0; q < NUM_QUERIES; ++q) {
         std::vector<faiss::idx_t> test_q(
                 result_labels.begin() + q * K,
                 result_labels.begin() + (q + 1) * K);

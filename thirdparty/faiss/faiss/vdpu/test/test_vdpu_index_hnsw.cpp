@@ -34,9 +34,9 @@ class VdpuIndexHnswSearchRecallTest
     // Define test constants clearly
     static constexpr int DIMENSION = 512;
     static constexpr int HNSW_M = 32;
-    static constexpr size_t NUM_VECTORS = 5000;
-    static constexpr size_t NUM_QUERIES = 50;
-    static constexpr size_t K = 5;
+    static constexpr faiss::idx_t NUM_VECTORS = 5000;
+    static constexpr faiss::idx_t NUM_QUERIES = 50;
+    static constexpr faiss::idx_t K = 5;
     static constexpr size_t EF_SEARCH = 200;
     static constexpr float MIN_RECALL_THRESHOLD = 0.95f;
     static constexpr int VDPU_MIN_IDSET_SIZE = 32;
@@ -114,7 +114,7 @@ class VdpuIndexHnswSearchRecallTest
      * @param use_cosine whether to use cosine similarity
      */
     void getGroundTruthResults(
-            size_t num_queries_param,
+            faiss::idx_t num_queries_param,
             const float* query_data,
             std::vector<faiss::idx_t>& gt_labels,
             std::vector<float>& gt_distances,
@@ -150,7 +150,7 @@ class VdpuIndexHnswSearchRecallTest
      * @param params search parameters
      */
     void getVdpuHNSWResults(
-            size_t num_queries_param,
+            faiss::idx_t num_queries_param,
             const float* query_data,
             std::vector<faiss::idx_t>& test_labels,
             std::vector<float>& test_distances,
@@ -177,15 +177,15 @@ class VdpuIndexHnswSearchRecallTest
     float calculateRecall(
             const std::vector<faiss::idx_t>& test_labels,
             const std::vector<faiss::idx_t>& current_ground_truth_labels,
-            size_t k) const {
+            faiss::idx_t k) const {
         if (k == 0) return 0.0f;
-        
+
         std::set<faiss::idx_t> test_set(
                 test_labels.begin(), test_labels.begin() + k);
         std::set<faiss::idx_t> gt_set(
                 current_ground_truth_labels.begin(), current_ground_truth_labels.begin() + k);
 
-        size_t intersection_count = 0;
+        faiss::idx_t intersection_count = 0;
         for (const auto& label : test_set) {
             if (gt_set.count(label) > 0) {
                 ++intersection_count;
@@ -244,7 +244,7 @@ TEST_P(VdpuIndexHnswSearchRecallTest, RecallTest) {
 
     float test_recall = 0.0f;
 
-    for (size_t q = 0; q < NUM_QUERIES; ++q) {
+    for (faiss::idx_t q = 0; q < NUM_QUERIES; ++q) {
         std::vector<faiss::idx_t> test_q(
                 result_labels.begin() + q * K,
                 result_labels.begin() + (q + 1) * K);
@@ -296,9 +296,9 @@ class VdpuIndexHnswTest : public ::testing::Test {
 protected:
     static constexpr int DIMENSION = 512;
     static constexpr int HNSW_M = 32;
-    static constexpr size_t NUM_VECTORS = 5000;
-    static constexpr size_t NUM_QUERIES = 50;
-    static constexpr size_t K = 5;
+    static constexpr faiss::idx_t NUM_VECTORS = 5000;
+    static constexpr faiss::idx_t NUM_QUERIES = 50;
+    static constexpr faiss::idx_t K = 5;
     static constexpr size_t EF_SEARCH = 200;
     static constexpr int VDPU_MIN_IDSET_SIZE = 32;
     static constexpr int RANDOM_SEED = 47;

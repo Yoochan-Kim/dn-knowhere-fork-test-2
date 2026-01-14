@@ -12,18 +12,18 @@ VdpuIndexFlat::VdpuIndexFlat(
         const VdpuConfig& config)
         : vdpu::VdpuIndex<Index>(config, dimension, metric) {}
 
-void VdpuIndexFlat::add(idx_t num_vectors, const float* vectors_ptr) {
+void VdpuIndexFlat::add(faiss::idx_t num_vectors, const float* vectors_ptr) {
     vectors.insert(vectors.end(), vectors_ptr, vectors_ptr + num_vectors * d);
     add_vectors_to_vdpu_mem(num_vectors, vectors_ptr);
     ntotal += num_vectors;
 }
 
 void VdpuIndexFlat::search(
-        idx_t num_queries,
+        faiss::idx_t num_queries,
         const float* query_vectors,
-        idx_t k,
+        faiss::idx_t k,
         float* distances_ptr,
-        idx_t* labels_ptr,
+        faiss::idx_t* labels_ptr,
         const SearchParameters* params) const {
 
 
@@ -49,17 +49,17 @@ void VdpuIndexFlat::reset() {
 }
 
 // Note(yoochan.kim): Added to maintain consistency with faiss interface
-void VdpuIndexFlat::reconstruct(idx_t key, float* recons) const {
+void VdpuIndexFlat::reconstruct(faiss::idx_t key, float* recons) const {
     const float* vector_data = &vectors[key * d];
     std::copy(vector_data, vector_data + d, recons);
 }
 
-std::vector<std::pair<size_t, float>> VdpuIndexFlat::search_single_query(
+std::vector<std::pair<idx_t, float>> VdpuIndexFlat::search_single_query(
         const std::vector<float>& query_vector,
         const VdpuIndexParameters& params) const {
 
     std::vector<std::size_t> candidates_index;
-    for (std::size_t i = 0; i < ntotal; ++i) {
+    for (faiss::idx_t i = 0; i < ntotal; ++i) {
         if (!params.sel || params.sel->is_member(i)) {
             candidates_index.push_back(i);
         }

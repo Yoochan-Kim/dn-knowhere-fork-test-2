@@ -25,7 +25,7 @@ VdpuIndexIVFFlat::VdpuIndexIVFFlat(
     quantizer->transfer_vdpu_ownership_to(*this);
 }
 
-void VdpuIndexIVFFlat::train(idx_t n, const float* x) {
+void VdpuIndexIVFFlat::train(faiss::idx_t n, const float* x) {
     auto vdpu_quantizer = dynamic_cast<VdpuIndexFlat*>(quantizer);
 
     std::unique_ptr<IndexFlat> cpu_quantizer = nullptr;
@@ -46,17 +46,17 @@ void VdpuIndexIVFFlat::train(idx_t n, const float* x) {
     vdpu_quantizer->add(nlist, centroids);
 }
 
-void VdpuIndexIVFFlat::add(idx_t vector_count, const float* vectors) {
+void VdpuIndexIVFFlat::add(faiss::idx_t vector_count, const float* vectors) {
     add_vectors_to_vdpu_mem(vector_count, vectors);
     IndexIVFFlat::add(vector_count, vectors); // add base ntotal to xids
 }
 
 void VdpuIndexIVFFlat::search(
-        idx_t query_count,
+        faiss::idx_t query_count,
         const float* query_vectors,
-        idx_t k,
+        faiss::idx_t k,
         float* distances,
-        idx_t* labels,
+        faiss::idx_t* labels,
         const SearchParameters* params) const {
     if (!is_vdpu_available()) {
         // Fallback to parent implementation
@@ -74,7 +74,7 @@ void VdpuIndexIVFFlat::search(
             std::min(nlist, ivf_params ? ivf_params->nprobe : this->nprobe);
     FAISS_THROW_IF_NOT(nprobe > 0);
 
-    std::vector<idx_t> centroid_indices(query_count * nprobe);
+    std::vector<faiss::idx_t> centroid_indices(query_count * nprobe);
     std::vector<float> centroid_distances(query_count * nprobe);
 
     // Step 1: find nearest clusters (use VDPU index for VDPU acceleration)
@@ -101,13 +101,13 @@ void VdpuIndexIVFFlat::search(
 }
 
 void VdpuIndexIVFFlat::search_preassigned(
-        idx_t query_count,
+        faiss::idx_t query_count,
         const float* query_vectors,
-        idx_t k,
-        const idx_t* centroid_indices,
+        faiss::idx_t k,
+        const faiss::idx_t* centroid_indices,
         const float* centroid_distances,
         float* distances,
-        idx_t* labels,
+        faiss::idx_t* labels,
         bool store_pairs,
         const IVFSearchParameters* params,
         IndexIVFStats* ivf_stats) const {
@@ -129,40 +129,43 @@ void VdpuIndexIVFFlat::search_preassigned(
             });
 }
 
-std::vector<std::pair<std::size_t, float>> VdpuIndexIVFFlat::search_in_cluster(
+std::vector<std::pair<idx_t, float>> VdpuIndexIVFFlat::search_in_cluster(
         const float* query,
         std::size_t query_dim,
-        const idx_t* centroid_index_ptr,
+        const faiss::idx_t* centroid_index_ptr,
         std::size_t centroid_index_size,
         std::size_t k) const {
 
     // Pre-calculate total size needed for memory allocation
-    std::size_t total_size = 0;
+    idx_t total_size = 0;
     for (std::size_t i = 0; i < centroid_index_size; ++i) {
-        const std::size_t centroid = centroid_index_ptr[i];
-        const std::size_t segment_count = invlists->get_segment_num(centroid);
+        const auto centroid = static_cast<std::size_t>(centroid_index_ptr[i]);
+        const auto segment_count = invlists->get_segment_num(centroid);
         for (std::size_t segment_index = 0; segment_index < segment_count; ++segment_index) {
             total_size += invlists->get_segment_size(centroid, segment_index);
         }
     }
 
     // Reserve and resize memory once
-    std::vector<std::size_t> search_index;
-    search_index.resize(total_size);  // Resize instead of reserve for direct copying
-    std::size_t offset = 0;
+    std::vector<idx_t> search_index;
+    search_index.resize(total_size);
+    idx_t offset = 0;
 
-    // Collect all indices using direct copy
+    // Collect all indices with type conversion from faiss::idx_t to vdpu::idx_t
     for (std::size_t i = 0; i < centroid_index_size; ++i) { // for each centroid
-        const std::size_t centroid = centroid_index_ptr[i];
-        const std::size_t segment_count = invlists->get_segment_num(centroid);
+        const auto centroid = static_cast<std::size_t>(centroid_index_ptr[i]);
+        const auto segment_count = invlists->get_segment_num(centroid);
         for (std::size_t segment_index = 0; segment_index < segment_count; ++segment_index) { // for each segment in the centroid
-            const std::size_t segment_size = invlists->get_segment_size(centroid, segment_index);
-            const std::size_t segment_offset = invlists->get_segment_offset(centroid, segment_index);
+            const auto segment_size = invlists->get_segment_size(centroid, segment_index);
+            const auto segment_offset = invlists->get_segment_offset(centroid, segment_index);
 
             InvertedLists::ScopedIds sids(invlists, centroid, segment_offset);
-            const idx_t* ids = sids.get();
-            if (ids != nullptr) {
-                std::copy_n(ids, segment_size, search_index.begin() + offset);
+            const faiss::idx_t* faiss_ids = sids.get();
+            if (faiss_ids != nullptr) {
+                // Note(yoochan.kim): reinterpret_cast is safe here since both faiss::idx_t (int64_t) and
+                // vdpu::idx_t (uint64_t) are 64-bit integers with identical memory layout
+                const idx_t* vdpu_ids = reinterpret_cast<const idx_t*>(faiss_ids);
+                std::copy_n(vdpu_ids, segment_size, search_index.begin() + offset);
                 offset += segment_size;
             }
         }
@@ -198,7 +201,7 @@ void VdpuIndexIVFFlat::add_invlists_vectors_to_vdpu_mem(size_t vector_count, std
             }
 
             const auto* vectors = static_cast<const float*>(static_cast<const void*>(codes));
-            for (std::size_t i = 0; i < list_size; ++i) {
+            for (auto i = 0; i < list_size; ++i) {
                 id_vector_pairs[idx] = {ids[i], vectors + i * d};
                 ++idx;
             }

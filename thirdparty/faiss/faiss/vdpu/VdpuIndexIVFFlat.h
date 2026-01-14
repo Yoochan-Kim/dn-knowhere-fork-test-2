@@ -29,26 +29,27 @@ class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
             MetricType metric,
             const VdpuConfig& config);
 
-    void train(idx_t n, const float* x) override;
+    // Note(yoochan.kim): Use faiss::idx_t for override compatibility with base class IndexIVFFlat
+    void train(faiss::idx_t n, const float* x) override;
 
-    void add(idx_t n, const float* x) override;
+    void add(faiss::idx_t n, const float* x) override;
 
     void search(
-            idx_t n,
+            faiss::idx_t n,
             const float* x,
-            idx_t k,
+            faiss::idx_t k,
             float* distances,
-            idx_t* labels,
+            faiss::idx_t* labels,
             const SearchParameters* params = nullptr) const override;
 
     void search_preassigned(
-            idx_t n,
+            faiss::idx_t n,
             const float* x,
-            idx_t k,
-            const idx_t* keys,
+            faiss::idx_t k,
+            const faiss::idx_t* keys,
             const float* coarse_dis,
             float* distances,
-            idx_t* labels,
+            faiss::idx_t* labels,
             bool store_pairs,
             const IVFSearchParameters* params = nullptr,
             IndexIVFStats* ivf_stats = nullptr) const override;
@@ -56,10 +57,12 @@ class VdpuIndexIVFFlat : public VdpuIndex<IndexIVFFlat> {
     void add_invlists_vectors_to_vdpu_mem(size_t vector_count, std::optional<size_t> start_idx = std::nullopt);
 
    private:
-    std::vector<std::pair<std::size_t, float>> search_in_cluster(
+    // Note(yoochan.kim): Uses faiss::idx_t for FAISS API compatibility
+    // Converts to vdpu::idx_t internally when needed
+    std::vector<std::pair<idx_t, float>> search_in_cluster(
             const float* query,
             size_t query_dim,
-            const idx_t* centroid_index,
+            const faiss::idx_t* centroid_index,
             std::size_t centroid_index_size,
             std::size_t k) const;
 };

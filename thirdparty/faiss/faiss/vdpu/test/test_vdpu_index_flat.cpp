@@ -21,32 +21,32 @@ class VdpuIndexFlatTest : public ::testing::TestWithParam<bool> {
 
    public:
     static constexpr int DIMENSION = 512;
-    static constexpr size_t NUM_VECTORS = 1000;
-    static constexpr size_t NUM_QUERIES = 10;
-    static constexpr size_t K = 5;
+    static constexpr faiss::idx_t NUM_VECTORS = 1000;
+    static constexpr faiss::idx_t NUM_QUERIES = 10;
+    static constexpr faiss::idx_t K = 5;
 
     std::unique_ptr<faiss::vdpu::VdpuIndexFlat> index;
     std::vector<float> test_vectors;
 };
 
 TEST_P(VdpuIndexFlatTest, TestAdd) {
-    std::size_t increment = 10;
+    faiss::idx_t increment = 10;
     index->add(increment, test_vectors.data());
     EXPECT_EQ(index->ntotal, increment);
 }
 
 TEST_P(VdpuIndexFlatTest, TestSearch) {
     index->add(NUM_VECTORS, test_vectors.data());
-    std::vector<size_t> random_indices(NUM_QUERIES);
+    std::vector<faiss::idx_t> random_indices(NUM_QUERIES);
 
     std::random_device rd;
     std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, NUM_VECTORS - 1);
+    std::uniform_int_distribution<faiss::idx_t> dis(0, NUM_VECTORS - 1);
 
     std::vector<float> query_vector(DIMENSION * NUM_QUERIES);
-    for (auto i = 0; i < NUM_QUERIES; ++i) {
+    for (faiss::idx_t i = 0; i < NUM_QUERIES; ++i) {
         random_indices[i] = dis(gen);
-        for (auto j = 0; j < DIMENSION; ++j) {
+        for (int j = 0; j < DIMENSION; ++j) {
             query_vector[i * DIMENSION + j] =
                     test_vectors[random_indices[i] * DIMENSION + j];
         }
@@ -61,7 +61,7 @@ TEST_P(VdpuIndexFlatTest, TestSearch) {
             distances.data(),
             labels.data());
 
-    for (auto i = 0; i < NUM_QUERIES; ++i) {
+    for (faiss::idx_t i = 0; i < NUM_QUERIES; ++i) {
         std::cout << "Query " << random_indices[i] << " ";
         if (labels[i * K] == random_indices[i]) {
             std::cout << "OK" << std::endl;
@@ -87,8 +87,8 @@ TEST_P(VdpuIndexFlatTest, ReloadVectors) {
 
 
     std::vector<float> query_vector(DIMENSION * NUM_QUERIES);
-    for (auto i = 0; i < NUM_QUERIES; ++i) {
-        for (auto j = 0; j < DIMENSION; ++j) {
+    for (faiss::idx_t i = 0; i < NUM_QUERIES; ++i) {
+        for (int j = 0; j < DIMENSION; ++j) {
             query_vector[i * DIMENSION + j] = test_vectors[i * DIMENSION + j];
         }
     }
@@ -102,7 +102,7 @@ TEST_P(VdpuIndexFlatTest, ReloadVectors) {
             distances.data(),
             labels.data());
 
-    for (auto i = 0; i < NUM_QUERIES; ++i) {
+    for (faiss::idx_t i = 0; i < NUM_QUERIES; ++i) {
         std::cout << "Query " << i << " ";
         if (labels[i * K] == i) {
             std::cout << "OK" << std::endl;

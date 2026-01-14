@@ -18,21 +18,22 @@ class VdpuIndexFlat : public VdpuIndex<Index> {
 
     std::vector<float> vectors;
 
-    void add(idx_t num_vectors, const float* vectors_ptr) override;
+    // Note(yoochan.kim): Use faiss::idx_t for override compatibility with base class Index
+    void add(faiss::idx_t num_vectors, const float* vectors_ptr) override;
     void search(
-            idx_t num_queries,
+            faiss::idx_t num_queries,
             const float* query_vectors,
-            idx_t k,
+            faiss::idx_t k,
             float* distances_ptr,
-            idx_t* labels_ptr,
+            faiss::idx_t* labels_ptr,
             const SearchParameters* params = nullptr) const override;
 
     void reset() override;
 
-    void reconstruct(idx_t key, float* recons) const override;
+    void reconstruct(faiss::idx_t key, float* recons) const override;
 
    private:
-    std::vector<std::pair<size_t, float>> search_single_query(
+    std::vector<std::pair<idx_t, float>> search_single_query(
             const std::vector<float>& query_vector,
             const VdpuIndexParameters& params) const;
 };
