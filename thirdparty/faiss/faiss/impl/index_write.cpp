@@ -546,7 +546,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         auto cfg = idxf->get_vdpu_config();
         WRITE1(cfg.vdpu_sw_reset);
         WRITE1(cfg.vdpu_min_idset_size);
-        WRITEVECTOR(cfg.vdpu_card_index);
         size_t vdpu_offset = idxf->get_vdpu_offset();
         size_t vdpu_capacity = idxf->get_vdpu_capacity().value_or(0);
         WRITE1(vdpu_offset);
@@ -826,7 +825,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
         auto cfg = ivfl_vdpu->get_vdpu_config();
         WRITE1(cfg.vdpu_sw_reset);
         WRITE1(cfg.vdpu_min_idset_size);
-        WRITEVECTOR(cfg.vdpu_card_index);
         size_t vdpu_offset = ivfl_vdpu->get_vdpu_offset();
         size_t vdpu_capacity = ivfl_vdpu->get_vdpu_capacity().value_or(0);
         WRITE1(vdpu_offset);
@@ -1005,7 +1003,6 @@ void write_index(const Index* idx, IOWriter* f, int io_flags) {
             auto cfg = idx_vdpu_hnsw->get_vdpu_config();
             WRITE1(cfg.vdpu_sw_reset);
             WRITE1(cfg.vdpu_min_idset_size);
-            WRITEVECTOR(cfg.vdpu_card_index);
             size_t vdpu_offset = idx_vdpu_hnsw->get_vdpu_offset();
             size_t vdpu_capacity = idx_vdpu_hnsw->get_vdpu_capacity().value_or(0);
             WRITE1(vdpu_offset);

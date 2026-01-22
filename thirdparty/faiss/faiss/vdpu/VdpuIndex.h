@@ -36,14 +36,6 @@ struct VdpuIndexParameters {
     Hnsw hnsw;
 };
 
-struct VdpuDeleter {
-    void operator()(::vdpu::IVDPU* vdpu) const {
-        if (vdpu) {
-            vdpu->destroyInstance();
-        }
-    }
-};
-
 inline constexpr std::nullopt_t AUTO_CAPACITY = std::nullopt;
 using VdpuCapacity = std::optional<size_t>;
 
@@ -153,7 +145,11 @@ class VdpuIndex : public BaseIndex {
         FAISS_THROW_IF_MSG(!is_vdpu_capacity_available(n, actual_start_idx), "VDPU capacity exceeded");
 
         const std::size_t vdpu_start_idx = vdpu_offset_ + actual_start_idx;
-        get_vdpu_ptr()->write_multiple_vectors(n, this->d, x, vdpu_start_idx);
+
+        // TODO: IPC-based IVDPU requires const std::vector<float>& instead of const float*.
+        // Currently, this causes a compilation error with the new vdpu-driver-fork PR249.
+        // Need to convert float* to std::vector<float> or update IVDPU interface to accept span/pointer.
+        get_vdpu_ptr()->template write_multiple_vectors<float>(n, this->d, x, vdpu_start_idx);
     }
 
     VdpuConfig get_vdpu_config() const {
@@ -312,17 +308,14 @@ class VdpuIndex : public BaseIndex {
     }
 
     void init_vdpu_engine() {
-        // Check available FPGA cards
-        check_available_fpga_cards();
-
-        // Initialize VDPU interface
-        ::vdpu::IVDPU* raw_vdpu = vdpu_config_.vdpu_card_index.empty()
-            ? &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_sw_reset)
-            : &::vdpu::IVDPU::getInstance(vdpu_config_.vdpu_card_index, vdpu_config_.vdpu_sw_reset);
-
-        // TODO(taejun): IVDPU will support RAII pattern when IPC is applied
-        // Use make_shared when VdpuDeleter is removed
-        vdpu_ = std::shared_ptr<::vdpu::IVDPU>(raw_vdpu, VdpuDeleter{});
+        // IPC-based IVDPU initialization (FPGA card selection managed by server)
+        try {
+            vdpu_ = std::make_shared<::vdpu::IVDPU>();
+        } catch (const std::exception& e) {
+            FAISS_THROW_MSG("Failed to connect to VDPU IPC server: " +
+                           std::string(e.what()) +
+                           "\nEnsure the VDPU IPC server is running before creating VdpuIndex.");
+        }
 
         FAISS_THROW_IF_MSG(!is_vdpu_available(), "Failed to initialize VDPU instance");
 
@@ -337,18 +330,9 @@ class VdpuIndex : public BaseIndex {
                            " dimensions, current dim: " + std::to_string(this->d));
         }
 
-        std::cout << "[DEBUG] VDPU initialized successfully.\n";
+        std::cout << "[DEBUG] VDPU IPC client initialized successfully.\n";
     }
 
-    void check_available_fpga_cards() {
-        std::vector<size_t> available_fpga = ::vdpu::IVDPU::list_available_fpga();
-
-        for (auto target_vdpu_index : vdpu_config_.vdpu_card_index) {
-            if (std::find(available_fpga.begin(), available_fpga.end(), target_vdpu_index) == available_fpga.end()) {
-                FAISS_THROW_MSG("VDPU card " + std::to_string(target_vdpu_index) + " is not available.");
-            }
-        }
-    }
 
     std::string get_supported_dimensions_string() const {
         std::string result;
